@@ -48,14 +48,14 @@ const Storage = (function() {
   };
 
   const GOAL_BOUNDS = {
-    weekly_tasks: { min: 1, max: 100 },
+    weekly_sessions: { min: 1, max: 100 },
     weekly_hours: { min: 1, max: 168 },
-    daily_tasks: { min: 1, max: 50 },
+    daily_sessions: { min: 1, max: 50 },
     daily_hours: { min: 0.5, max: 24 },
-    weekend_daily_tasks: { min: 1, max: 50 },
+    weekend_daily_sessions: { min: 1, max: 50 },
     weekend_daily_hours: { min: 0.5, max: 24 },
     freezeCount: { min: 0, max: 10 },
-    current_tasks: { min: 0, max: 10000 },
+    current_sessions: { min: 0, max: 10000 },
     current_hours: { min: 0, max: 1000 },
     target_gpa: { min: 0, max: 4 }
   };
@@ -129,13 +129,13 @@ const Storage = (function() {
     ],
     sessions: [],
     goals: {
-      weekly_tasks: 10,
+      weekly_sessions: 10,
       weekly_hours: 20,
-      daily_tasks: 2,
+      daily_sessions: 2,
       daily_hours: 3,
-      weekend_daily_tasks: 1,
+      weekend_daily_sessions: 1,
       weekend_daily_hours: 1.5,
-      current_tasks: 0,
+      current_sessions: 0,
       current_hours: 0,
       freezeCount: 1,
       target_gpa: 3.5,
@@ -447,7 +447,7 @@ const Storage = (function() {
 
       if (data.goals && typeof data.goals === 'object' && !Array.isArray(data.goals)) {
         const safeGoals = { ...DEFAULTS.goals };
-        ['weekly_tasks', 'weekly_hours', 'daily_tasks', 'daily_hours', 'weekend_daily_tasks', 'weekend_daily_hours', 'current_tasks', 'current_hours', 'freezeCount', 'target_gpa'].forEach(key => {
+        ['weekly_sessions', 'weekly_hours', 'daily_sessions', 'daily_hours', 'weekend_daily_sessions', 'weekend_daily_hours', 'current_sessions', 'current_hours', 'freezeCount', 'target_gpa'].forEach(key => {
           if (key in data.goals) {
             const val = Number(data.goals[key]);
             if (Number.isFinite(val)) {
@@ -456,6 +456,10 @@ const Storage = (function() {
             }
           }
         });
+        // Backward compatibility: migrate older task-based goal settings on import.
+        if (!('weekly_sessions' in data.goals) && 'weekly_tasks' in data.goals) safeGoals.weekly_sessions = Math.min(GOAL_BOUNDS.weekly_sessions.max, Math.max(GOAL_BOUNDS.weekly_sessions.min, Number(data.goals.weekly_tasks) || DEFAULTS.goals.weekly_sessions));
+        if (!('daily_sessions' in data.goals) && 'daily_tasks' in data.goals) safeGoals.daily_sessions = Math.min(GOAL_BOUNDS.daily_sessions.max, Math.max(GOAL_BOUNDS.daily_sessions.min, Number(data.goals.daily_tasks) || DEFAULTS.goals.daily_sessions));
+        if (!('weekend_daily_sessions' in data.goals) && 'weekend_daily_tasks' in data.goals) safeGoals.weekend_daily_sessions = Math.min(GOAL_BOUNDS.weekend_daily_sessions.max, Math.max(GOAL_BOUNDS.weekend_daily_sessions.min, Number(data.goals.weekend_daily_tasks) || DEFAULTS.goals.weekend_daily_sessions));
         if (data.goals.week_start) safeGoals.week_start = String(data.goals.week_start);
         saveData(KEYS.GOALS, safeGoals);
       }
@@ -1702,16 +1706,20 @@ const Storage = (function() {
   // ── Goals ───────────────────────────────────────────────────────────────────
 
   function getGoals() {
-    let goals = loadData(KEYS.GOALS, DEFAULTS.goals);
-    goals = { ...DEFAULTS.goals, ...goals };
+    const storedGoals = loadData(KEYS.GOALS, DEFAULTS.goals);
+    let goals = { ...DEFAULTS.goals, ...storedGoals };
+    // Migrate saved task-goal preferences without treating completed tasks as study sessions.
+    if (!('weekly_sessions' in storedGoals) && 'weekly_tasks' in storedGoals) goals.weekly_sessions = Number(storedGoals.weekly_tasks) || DEFAULTS.goals.weekly_sessions;
+    if (!('daily_sessions' in storedGoals) && 'daily_tasks' in storedGoals) goals.daily_sessions = Number(storedGoals.daily_tasks) || DEFAULTS.goals.daily_sessions;
+    if (!('weekend_daily_sessions' in storedGoals) && 'weekend_daily_tasks' in storedGoals) goals.weekend_daily_sessions = Number(storedGoals.weekend_daily_tasks) || DEFAULTS.goals.weekend_daily_sessions;
 
     const weekStart = getWeekStart(new Date());
     const weekStartStr = weekStart.toISOString();
 
-    // FIX 3: If week has rolled over, flush immediately so current_tasks is never stale
+    // If the week has rolled over, reset the session and study-hour counters.
     if (goals.week_start !== weekStartStr) {
       goals.week_start = weekStartStr;
-      goals.current_tasks = 0;
+      goals.current_sessions = 0;
       goals.current_hours = 0;
       goals.freezeCount = DEFAULTS.goals.freezeCount || 1;
       saveGoals(goals);           // write the reset so next read from cache is clean
@@ -1723,11 +1731,8 @@ const Storage = (function() {
       sessionStorage.setItem('repeating_completions_pruned', 'true');
     }
 
-    // Dynamically recalculate from source of truth
-    const weekStartDateStr = formatDate(weekStart);
-    const completionEvents = getCompletionEvents(weekStartDateStr);
-
-    goals.current_tasks = completionEvents.length;
+    // Session goals are based on completed focus/work sessions, never task completion events.
+    goals.current_sessions = getWeekWorkSessions().length;
     goals.current_hours = getTotalMinutesWeek() / 60;
 
     return goals;
