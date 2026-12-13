@@ -301,12 +301,14 @@ const Goals = (function() {
     if (elements.editGoalsBtn) {
       elements.editGoalsBtn.onclick = openEditGoalsModal;
     }
-    window.addEventListener('studyflow_taskDataChanged', () => {
+    const refreshGoals = () => {
       renderGoalsDisplay();
       renderWeekStrip();
       renderDailyProgress();
       renderStreakDots();
-    });
+    };
+    window.addEventListener('studyflow_taskDataChanged', refreshGoals);
+    window.addEventListener('studyflow_sessionDataChanged', refreshGoals);
   }
 
   function init() {
