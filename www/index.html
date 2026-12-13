@@ -87,7 +87,7 @@
           </div>
           <div class="flex flex-col">
             <span class="font-headline-sm text-headline-sm text-text-primary leading-tight" id="goal-count-label">0 of 0</span>
-            <span class="font-label-sm text-[11px] text-text-secondary mt-0.5">Weekly goal</span>
+            <span class="font-label-sm text-[11px] text-text-secondary mt-0.5">Weekly sessions</span>
           </div>
         </div>
 
@@ -307,10 +307,11 @@
         document.getElementById('xp-progress-bar').style.width = `${xpPct}%`;
         document.getElementById('xp-total-label').textContent = `${xpState.totalXP} XP`;
 
-        const goals = Storage.getGoals ? Storage.getGoals() : { current_tasks: 0, weekly_tasks: 10 };
-        const goalPct = goals.weekly_tasks > 0 ? Math.min(100, Math.round((goals.current_tasks / goals.weekly_tasks) * 100)) : 0;
+        const goals = Storage.getGoals ? Storage.getGoals() : { weekly_sessions: 10 };
+        const completedSessions = Storage.getWeekWorkSessions ? Storage.getWeekWorkSessions().length : 0;
+        const goalPct = goals.weekly_sessions > 0 ? Math.min(100, Math.round((completedSessions / goals.weekly_sessions) * 100)) : 0;
         document.getElementById('goal-percentage-label').textContent = `${goalPct}%`;
-        document.getElementById('goal-count-label').textContent = `${goals.current_tasks} of ${goals.weekly_tasks}`;
+        document.getElementById('goal-count-label').textContent = `${completedSessions} of ${goals.weekly_sessions}`;
       }
 
       function renderUpcomingTasks() {
