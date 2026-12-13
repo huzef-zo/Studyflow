@@ -5,7 +5,7 @@
  * FIXES APPLIED:
  * 1. Added SIDEBAR key to KEYS constant so cross-tab cache invalidation works
  * 2. completeTimerSession: explicitly zero sessionsInCycle in saved state after long_break
- * 3. getGoals: force week-start flush before returning to prevent stale current_tasks on first load
+ * 3. getGoals: recalculate weekly session goals from completed work sessions
  * 4. calculateStreak: fixed so today is only counted if activity exists today
  */
 
@@ -1530,6 +1530,13 @@ const Storage = (function() {
     };
     const newSessions = [...sessions, newSession];
     saveSessions(newSessions);
+    try {
+      window.dispatchEvent(new CustomEvent('studyflow_sessionDataChanged', {
+        detail: { timestamp: newSession.completedAt, sessionId: newSession.id, type: newSession.type }
+      }));
+    } catch (err) {
+      console.error('Failed to dispatch session data change event:', err);
+    }
     return newSession;
   }
 
