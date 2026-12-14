@@ -8,47 +8,140 @@ const GpaUtils = (function() {
   'use strict';
 
   /**
-   * Default university grading scale.
-   * Sorted descending by minimum raw mark.
-   * Keep this table in ONE place so it can be changed or configured later.
+   * Grading scale presets (single source of truth).
+   * Each scale's rows are sorted descending by minimum raw mark.
+   * Each row shape: { min, gp, letter, label, fail }
    */
-  const GRADING_SCALE = [
-    { min: 93, gp: 4.00, letter: 'A',  label: 'Excellent' },
-    { min: 90, gp: 3.70, letter: 'A-', label: 'Excellent' },
-    { min: 87, gp: 3.30, letter: 'B+', label: 'Very Good' },
-    { min: 83, gp: 3.00, letter: 'B',  label: 'Good' },
-    { min: 80, gp: 2.70, letter: 'B-', label: 'Good' },
-    { min: 77, gp: 2.30, letter: 'C+', label: 'Satisfactory' },
-    { min: 73, gp: 2.00, letter: 'C',  label: 'Satisfactory' },
-    { min: 70, gp: 1.70, letter: 'C-', label: 'Fair' },
-    { min: 67, gp: 1.30, letter: 'D+', label: 'Poor' },
-    { min: 63, gp: 1.00, letter: 'D',  label: 'Poor' },
-    { min: 60, gp: 0.70, letter: 'D-', label: 'Very Poor' },
-    { min: 0,  gp: 0.00, letter: 'F',  label: 'Fail' }
-  ];
+  const GRADING_SCALES = {
+    scale_a: {
+      id: 'scale_a',
+      name: 'Scale A - A to F',
+      maxGp: 4.00,
+      rows: [
+        { min: 93, gp: 4.00, letter: 'A',  label: 'Excellent',    fail: false },
+        { min: 90, gp: 3.70, letter: 'A-', label: 'Excellent',    fail: false },
+        { min: 87, gp: 3.30, letter: 'B+', label: 'Very Good',    fail: false },
+        { min: 83, gp: 3.00, letter: 'B',  label: 'Good',         fail: false },
+        { min: 80, gp: 2.70, letter: 'B-', label: 'Good',         fail: false },
+        { min: 77, gp: 2.30, letter: 'C+', label: 'Satisfactory', fail: false },
+        { min: 73, gp: 2.00, letter: 'C',  label: 'Satisfactory', fail: false },
+        { min: 70, gp: 1.70, letter: 'C-', label: 'Fair',         fail: false },
+        { min: 67, gp: 1.30, letter: 'D+', label: 'Poor',         fail: false },
+        { min: 63, gp: 1.00, letter: 'D',  label: 'Poor',         fail: false },
+        { min: 60, gp: 0.70, letter: 'D-', label: 'Very Poor',    fail: false },
+        { min: 0,  gp: 0.00, letter: 'F',  label: 'Fail',         fail: true  }
+      ]
+    },
+    scale_b: {
+      id: 'scale_b',
+      name: 'Scale B - A+ to Fx',
+      maxGp: 4.00,
+      rows: [
+        { min: 90, gp: 4.00, letter: 'A+', label: 'Excellent',    fail: false },
+        { min: 85, gp: 4.00, letter: 'A',  label: 'Excellent',    fail: false },
+        { min: 80, gp: 3.75, letter: 'A-', label: 'Very Good',    fail: false },
+        { min: 75, gp: 3.50, letter: 'B+', label: 'Very Good',    fail: false },
+        { min: 70, gp: 3.00, letter: 'B',  label: 'Good',         fail: false },
+        { min: 65, gp: 2.75, letter: 'B-', label: 'Good',         fail: false },
+        { min: 60, gp: 2.50, letter: 'C+', label: 'Satisfactory', fail: false },
+        { min: 50, gp: 2.00, letter: 'C',  label: 'Satisfactory', fail: false },
+        { min: 45, gp: 1.75, letter: 'C-', label: 'Fair',         fail: false },
+        { min: 40, gp: 1.00, letter: 'D',  label: 'Poor',         fail: false },
+        // ASSUMPTION: the screenshot source was cut off, so Fx meaning and the below-35 grade are assumed and easy to edit in this one table.
+        { min: 35, gp: 0.00, letter: 'Fx', label: 'Fail (final exam retake / re-exam eligible)', fail: true },
+        { min: 0,  gp: 0.00, letter: 'F',  label: 'Fail',         fail: true  }
+      ]
+    }
+  };
+
+  const SCALE_IDS = Object.keys(GRADING_SCALES);
+  const DEFAULT_SCALE_ID = 'scale_b';
+  const GRADING_SCALE = GRADING_SCALES[DEFAULT_SCALE_ID].rows;
+
+  function isValidScaleId(scaleId) {
+    return typeof scaleId === 'string' && Object.prototype.hasOwnProperty.call(GRADING_SCALES, scaleId);
+  }
+
+  function resolveScaleId(scaleId) {
+    return isValidScaleId(scaleId) ? scaleId : DEFAULT_SCALE_ID;
+  }
+
+  function getScaleMeta(scaleId) {
+    return GRADING_SCALES[resolveScaleId(scaleId)];
+  }
+
+  function getScaleRows(scaleId) {
+    return getScaleMeta(scaleId).rows;
+  }
+
+  function getEffectiveScaleId(course, defaultScaleId) {
+    if (course && isValidScaleId(course.scaleId)) {
+      return course.scaleId;
+    }
+    return resolveScaleId(defaultScaleId);
+  }
 
   /**
-   * Convert a raw mark (0-100) to its corresponding grade point, letter, and label.
+   * Convert a raw mark (0-100) to its corresponding grade point, letter, label, and fail flag.
    * Rounds raw mark to the nearest whole integer first.
    */
-  function rawToGrade(mark) {
+  function rawToGrade(mark, scaleId) {
+    const rows = getScaleRows(scaleId);
+    const fallback = rows[rows.length - 1];
     if (!Number.isFinite(mark)) {
-      return { ...GRADING_SCALE[GRADING_SCALE.length - 1] };
+      return { gp: fallback.gp, letter: fallback.letter, label: fallback.label, fail: Boolean(fallback.fail) };
     }
     const rounded = Math.round(mark);
-    for (let i = 0; i < GRADING_SCALE.length; i++) {
-      if (rounded >= GRADING_SCALE[i].min) {
-        return { ...GRADING_SCALE[i] };
+    for (let i = 0; i < rows.length; i++) {
+      if (rounded >= rows[i].min) {
+        const row = rows[i];
+        return { gp: row.gp, letter: row.letter, label: row.label, fail: Boolean(row.fail) };
       }
     }
-    return { ...GRADING_SCALE[GRADING_SCALE.length - 1] };
+    return { gp: fallback.gp, letter: fallback.letter, label: fallback.label, fail: Boolean(fallback.fail) };
+  }
+
+  /**
+   * Convert a GPA value (0 - maxGp) to a standing grade row on the given scale.
+   * Picks the first row (highest min) with gpa >= row.gp.
+   */
+  function gpaToGrade(gpa, scaleId) {
+    const rows = getScaleRows(scaleId);
+    const fallback = rows[rows.length - 1];
+    if (!Number.isFinite(gpa)) {
+      return { gp: fallback.gp, letter: fallback.letter, label: fallback.label, fail: Boolean(fallback.fail) };
+    }
+    for (let i = 0; i < rows.length; i++) {
+      if (gpa >= rows[i].gp) {
+        const row = rows[i];
+        return { gp: row.gp, letter: row.letter, label: row.label, fail: Boolean(row.fail) };
+      }
+    }
+    return { gp: fallback.gp, letter: fallback.letter, label: fallback.label, fail: Boolean(fallback.fail) };
+  }
+
+  /**
+   * Find the target scale row matching targetGpa:
+   * picks the lowest-min row whose gp >= targetGpa.
+   * Returns null if no row satisfies gp >= targetGpa.
+   */
+  function getTargetRow(targetGpa, scaleId) {
+    const rows = getScaleRows(scaleId);
+    if (!Number.isFinite(targetGpa)) return null;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].gp >= targetGpa) {
+        return { ...rows[i] };
+      }
+    }
+    return null;
   }
 
   /**
    * Calculate detailed grading status for a course.
-   * Course object shape: { id, name, creditHours, components: [{ id, name, max, earned }] }
+   * Course object shape: { id, name, creditHours, scaleId?, components: [{ id, name, max, earned }] }
    */
-  function courseStatus(course) {
+  function courseStatus(course, defaultScaleId) {
+    const effectiveScaleId = getEffectiveScaleId(course, defaultScaleId);
     const components = Array.isArray(course?.components) ? course.components : [];
     let earned = 0;
     let gradedMax = 0;
@@ -77,11 +170,11 @@ const GpaUtils = (function() {
 
     let grade;
     if (isComplete) {
-      grade = { ...rawToGrade(currentMark), isProjected: false };
+      grade = { ...rawToGrade(currentMark, effectiveScaleId), isProjected: false };
     } else if (projectedMark !== null) {
-      grade = { ...rawToGrade(projectedMark), isProjected: true };
+      grade = { ...rawToGrade(projectedMark, effectiveScaleId), isProjected: true };
     } else {
-      grade = { ...rawToGrade(0), isProjected: true };
+      grade = { ...rawToGrade(0, effectiveScaleId), isProjected: true };
     }
 
     return {
@@ -94,6 +187,7 @@ const GpaUtils = (function() {
       bestCaseMark,
       worstCaseMark,
       isComplete,
+      scaleId: effectiveScaleId,
       grade
     };
   }
@@ -106,8 +200,8 @@ const GpaUtils = (function() {
    *  - { status: 'unreachable', pointsNeeded: ..., percentNeeded: ... }
    *  - { status: 'reachable', pointsNeeded, percentNeeded }
    */
-  function requiredOnRemaining(course, targetMark) {
-    const status = courseStatus(course);
+  function requiredOnRemaining(course, targetMark, defaultScaleId) {
+    const status = courseStatus(course, defaultScaleId);
     const needed = targetMark - status.earned;
 
     if (needed <= 0) {
@@ -128,7 +222,7 @@ const GpaUtils = (function() {
 
   /**
    * Calculate credit-weighted semester or cumulative GPA.
-   * Options: { includeProjected: boolean }
+   * Options: { includeProjected: boolean, defaultScaleId?: string }
    * Formula: sum(gp * creditHours) / sum(creditHours)
    */
   function calculateWeightedGpa(courses, options = {}) {
@@ -137,13 +231,14 @@ const GpaUtils = (function() {
     }
 
     const includeProjected = Boolean(options.includeProjected);
+    const defaultScaleId = options.defaultScaleId;
     let totalQualityPoints = 0;
     let totalCredits = 0;
     let countedCourses = 0;
 
     for (let i = 0; i < courses.length; i++) {
       const course = courses[i];
-      const status = courseStatus(course);
+      const status = courseStatus(course, defaultScaleId);
       const isCountable = course.finalized || status.isComplete || (includeProjected && status.gradedMax > 0);
 
       if (!isCountable) continue;
@@ -199,8 +294,18 @@ const GpaUtils = (function() {
   }
 
   return {
+    GRADING_SCALES,
     GRADING_SCALE,
+    SCALE_IDS,
+    DEFAULT_SCALE_ID,
+    isValidScaleId,
+    resolveScaleId,
+    getScaleMeta,
+    getScaleRows,
+    getEffectiveScaleId,
     rawToGrade,
+    gpaToGrade,
+    getTargetRow,
     courseStatus,
     requiredOnRemaining,
     semesterGpa,

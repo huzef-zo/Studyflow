@@ -31,10 +31,32 @@ const Storage = (function() {
     REFLECTIONS: 'studyflow_reflections',
     THEME: 'studyflow_theme',
     THEME_MODE: 'studyflow_theme_mode',
-    COURSES: 'studyflow_courses'
+    COURSES: 'studyflow_courses',
+    GPA_SCALE_MIGRATED: 'studyflow_gpa_scale_migrated'
   };
 
   const cache = {};
+
+  const FALLBACK_GPA_SCALE_IDS = ['scale_a', 'scale_b'];
+  const DEFAULT_GPA_SCALE = 'scale_b';
+
+  function getValidGpaScaleIds() {
+    if (typeof GpaUtils !== 'undefined' && Array.isArray(GpaUtils.SCALE_IDS) && GpaUtils.SCALE_IDS.length > 0) {
+      return GpaUtils.SCALE_IDS;
+    }
+    if (typeof window !== 'undefined' && window.GpaUtils && Array.isArray(window.GpaUtils.SCALE_IDS) && window.GpaUtils.SCALE_IDS.length > 0) {
+      return window.GpaUtils.SCALE_IDS;
+    }
+    return FALLBACK_GPA_SCALE_IDS;
+  }
+
+  function isValidGpaScaleId(scaleId) {
+    return typeof scaleId === 'string' && getValidGpaScaleIds().includes(scaleId);
+  }
+
+  function sanitizeCourseScaleId(scaleId) {
+    return isValidGpaScaleId(scaleId) ? scaleId : null;
+  }
 
   function isValidHexColor(color) {
     return /^#([0-9A-F]{3}){1,2}$/i.test(color);
@@ -151,7 +173,8 @@ const Storage = (function() {
       short_break: 5,
       long_break: 15,
       sessions_until_long_break: 4,
-      pinned_nav_items: ['timer', 'calendar']
+      pinned_nav_items: ['timer', 'calendar'],
+      gpa_scale: DEFAULT_GPA_SCALE
     },
     repeatingCompletions: {},
     achievements: [],
@@ -258,6 +281,7 @@ const Storage = (function() {
           subject: c.subject ? String(c.subject).substring(0, 100) : '',
           creditHours: Number.isFinite(Number(c.creditHours)) ? Math.max(0.5, Math.min(12, Number(c.creditHours))) : 3,
           finalized: Boolean(c.finalized),
+          scaleId: sanitizeCourseScaleId(c.scaleId),
           xpAwarded: Number.isFinite(Number(c.xpAwarded)) ? Math.max(0, Number(c.xpAwarded)) : 0,
           components: Array.isArray(c.components) ? c.components.slice(0, 20).map(cmp => cmp ? {
             ...cmp,
@@ -480,6 +504,8 @@ const Storage = (function() {
               if (Array.isArray(val)) {
                 safeSettings[key] = val.filter(id => validNavIds.includes(id)).slice(0, 2);
               }
+            } else if (key === 'gpa_scale') {
+              safeSettings[key] = isValidGpaScaleId(val) ? val : DEFAULT_GPA_SCALE;
             } else if (typeof DEFAULTS.settings[key] === 'string') {
               safeSettings[key] = String(val);
             }
@@ -615,6 +641,7 @@ const Storage = (function() {
             subject: String(c.subject || '').substring(0, 100),
             components: safeComponents,
             finalized: Boolean(c.finalized),
+            scaleId: sanitizeCourseScaleId(c.scaleId),
             xpAwarded: Number.isFinite(Number(c.xpAwarded)) ? Math.max(0, Number(c.xpAwarded)) : 0,
             createdAt: String(c.createdAt || new Date().toISOString())
           };
@@ -1756,6 +1783,45 @@ const Storage = (function() {
 
   // ── Settings ────────────────────────────────────────────────────────────────
 
+  function migrateGpaScale() {
+    try {
+      if (localStorage.getItem(KEYS.GPA_SCALE_MIGRATED) === '1') {
+        return getSettings().gpa_scale;
+      }
+
+      const rawSettingsStr = localStorage.getItem(KEYS.SETTINGS);
+      let rawSettings = null;
+      if (rawSettingsStr) {
+        try { rawSettings = JSON.parse(rawSettingsStr); } catch (_) { rawSettings = null; }
+      }
+      const hasExplicitScale = rawSettings && typeof rawSettings === 'object' && isValidGpaScaleId(rawSettings.gpa_scale);
+
+      const rawCoursesStr = localStorage.getItem(KEYS.COURSES);
+      let rawCourses = [];
+      if (rawCoursesStr) {
+        try { rawCourses = JSON.parse(rawCoursesStr); } catch (_) { rawCourses = []; }
+      }
+      const hasExistingCourses = Array.isArray(rawCourses) && rawCourses.length > 0;
+
+      if (!hasExplicitScale) {
+        const nextScale = hasExistingCourses ? 'scale_a' : DEFAULT_GPA_SCALE;
+        const merged = { ...DEFAULTS.settings, ...(rawSettings && typeof rawSettings === 'object' ? rawSettings : {}), gpa_scale: nextScale };
+        saveSettings(merged);
+      }
+
+      localStorage.setItem(KEYS.GPA_SCALE_MIGRATED, '1');
+      return getSettings().gpa_scale;
+    } catch (e) {
+      return DEFAULT_GPA_SCALE;
+    }
+  }
+
+  function getGpaScale() {
+    migrateGpaScale();
+    const s = getSettings().gpa_scale;
+    return isValidGpaScaleId(s) ? s : DEFAULT_GPA_SCALE;
+  }
+
   function getSettings() { return { ...DEFAULTS.settings, ...loadData(KEYS.SETTINGS, DEFAULTS.settings) }; }
   function saveSettings(settings) { return saveData(KEYS.SETTINGS, settings); }
   function updateSetting(key, value) {
@@ -1771,6 +1837,8 @@ const Storage = (function() {
       const VALID_IDS = ['dashboard', 'tasks', 'timer', 'calendar', 'notes', 'goals', 'history', 'settings', 'gpa'];
       // Only keep valid IDs and limit to 2 pins
       value = value.filter(id => VALID_IDS.includes(id)).slice(0, 2);
+    } else if (key === 'gpa_scale') {
+      if (!isValidGpaScaleId(value)) return false;
     } else if (typeof DEFAULTS.settings[key] === 'number') {
       value = Number(value);
       if (!Number.isFinite(value)) return false;
@@ -2303,6 +2371,7 @@ const Storage = (function() {
       ...c,
       color: c.color || '#2563EB',
       targetHours: c.targetHours || 10,
+      scaleId: sanitizeCourseScaleId(c.scaleId),
       components: Array.isArray(c.components) ? c.components.map(cmp => ({ ...cmp })) : []
     }));
   }
@@ -2372,6 +2441,7 @@ const Storage = (function() {
       subject: String(courseData?.subject || courseName).substring(0, 100),
       components,
       finalized: Boolean(courseData?.finalized),
+      scaleId: sanitizeCourseScaleId(courseData?.scaleId),
       xpAwarded: Number.isFinite(Number(courseData?.xpAwarded)) ? Math.max(0, Number(courseData.xpAwarded)) : 0,
       createdAt: courseData?.createdAt || new Date().toISOString()
     };
@@ -2418,6 +2488,9 @@ const Storage = (function() {
     }
     if ('finalized' in safeUpdates) {
       safeUpdates.finalized = Boolean(safeUpdates.finalized);
+    }
+    if ('scaleId' in safeUpdates) {
+      safeUpdates.scaleId = sanitizeCourseScaleId(safeUpdates.scaleId);
     }
     if ('xpAwarded' in safeUpdates) {
       const xp = Number(safeUpdates.xpAwarded);
@@ -2486,7 +2559,7 @@ const Storage = (function() {
     getSessionsSince, pruneSessions, getFocusMinutesBySubject,
     getCourses, saveCourses, addCourse, updateCourse, deleteCourse, setComponentScore,
     getGoals, saveGoals, updateGoals,
-    getSettings, saveSettings, updateSetting,
+    getSettings, saveSettings, updateSetting, getGpaScale, migrateGpaScale,
     getTimerState, saveTimerState, clearTimerState, completeTimerSession,
     getStats, calculateStreak, calculateBestStreak,
     getAchievements, getXPState, getStudyBlocks, getStudyWindows,

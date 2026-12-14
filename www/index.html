@@ -17,8 +17,8 @@
   <link rel="manifest" href="./manifest.json"/>
 
   <title>Home - StudyFlow</title>
-  <link rel="stylesheet" href="css/tailwind.css?v=v2026-11-18-01"/>
-  <link rel="stylesheet" href="css/app.css?v=v2026-11-18-01"/>
+  <link rel="stylesheet" href="css/tailwind.css?v=v2026-12-14-01"/>
+  <link rel="stylesheet" href="css/app.css?v=v2026-12-14-01"/>
 </head>
 <body class="bg-surface-base text-on-surface font-body-md text-body-md flex flex-col relative antialiased selection:bg-primary-container selection:text-surface-base min-h-dvh">
   <!-- Radial Ambient Glow -->
@@ -87,7 +87,7 @@
           </div>
           <div class="flex flex-col">
             <span class="font-headline-sm text-headline-sm text-text-primary leading-tight" id="goal-count-label">0 of 0</span>
-            <span class="font-label-sm text-[11px] text-text-secondary mt-0.5">Weekly sessions</span>
+            <span class="font-label-sm text-[11px] text-text-secondary mt-0.5">Weekly goal</span>
           </div>
         </div>
 
@@ -193,13 +193,13 @@
 
   <!-- Core Scripts -->
   <script src="version.js"></script>
-  <script src="js/storage.js?v=v2026-11-18-01"></script>
-  <script src="js/subtask-utils.js?v=v2026-11-18-01"></script>
-  <script src="js/pwa-manager.js?v=v2026-11-18-01"></script>
-  <script src="js/achievements.js?v=v2026-11-18-01"></script>
-  <script src="js/gpa-utils.js?v=v2026-11-18-01"></script>
-  <script src="js/scheduler.js?v=v2026-11-18-01"></script>
-  <script src="js/app.js?v=v2026-11-18-01"></script>
+  <script src="js/storage.js?v=v2026-12-14-01"></script>
+  <script src="js/subtask-utils.js?v=v2026-12-14-01"></script>
+  <script src="js/pwa-manager.js?v=v2026-12-14-01"></script>
+  <script src="js/achievements.js?v=v2026-12-14-01"></script>
+  <script src="js/gpa-utils.js?v=v2026-12-14-01"></script>
+  <script src="js/scheduler.js?v=v2026-12-14-01"></script>
+  <script src="js/app.js?v=v2026-12-14-01"></script>
 
   <script>
     (function initHome() {
@@ -307,11 +307,10 @@
         document.getElementById('xp-progress-bar').style.width = `${xpPct}%`;
         document.getElementById('xp-total-label').textContent = `${xpState.totalXP} XP`;
 
-        const goals = Storage.getGoals ? Storage.getGoals() : { weekly_sessions: 10 };
-        const completedSessions = Storage.getWeekWorkSessions ? Storage.getWeekWorkSessions().length : 0;
-        const goalPct = goals.weekly_sessions > 0 ? Math.min(100, Math.round((completedSessions / goals.weekly_sessions) * 100)) : 0;
+        const goals = Storage.getGoals ? Storage.getGoals() : { current_tasks: 0, weekly_tasks: 10 };
+        const goalPct = goals.weekly_tasks > 0 ? Math.min(100, Math.round((goals.current_tasks / goals.weekly_tasks) * 100)) : 0;
         document.getElementById('goal-percentage-label').textContent = `${goalPct}%`;
-        document.getElementById('goal-count-label').textContent = `${completedSessions} of ${goals.weekly_sessions}`;
+        document.getElementById('goal-count-label').textContent = `${goals.current_tasks} of ${goals.weekly_tasks}`;
       }
 
       function renderUpcomingTasks() {
@@ -424,8 +423,9 @@
         // Map course grades by course name if available
         const courses = (typeof Storage.getCourses === 'function' && typeof GpaUtils !== 'undefined') ? Storage.getCourses() : [];
         const courseGradeMap = new Map();
+        const defaultScaleId = typeof Storage.getGpaScale === 'function' ? Storage.getGpaScale() : undefined;
         courses.forEach(c => {
-          const st = GpaUtils.courseStatus(c);
+          const st = GpaUtils.courseStatus(c, defaultScaleId);
           courseGradeMap.set(c.name.toLowerCase(), st.grade.letter);
         });
 
@@ -465,7 +465,8 @@
         const goals = Storage.getGoals ? Storage.getGoals() : {};
         const target = Number.isFinite(Number(goals.target_gpa)) ? Number(goals.target_gpa) : 3.50;
 
-        const res = GpaUtils.cgpa(courses, { includeProjected: true });
+        const defaultScaleId = typeof Storage.getGpaScale === 'function' ? Storage.getGpaScale() : undefined;
+        const res = GpaUtils.cgpa(courses, { includeProjected: true, defaultScaleId });
         const cgpa = res.totalCredits > 0 ? res.gpa : 0;
 
         cgpaValEl.textContent = res.totalCredits > 0 ? cgpa.toFixed(2) : '0.00';
@@ -562,7 +563,6 @@
 
         window.addEventListener('studyflow_taskDataChanged', renderHome);
         window.addEventListener('studyflow_task_updated', renderHome);
-        window.addEventListener('studyflow_sessionDataChanged', renderHome);
       }
 
       init();

@@ -299,8 +299,9 @@ const History = (function() {
 
     const courses = (typeof Storage.getCourses === 'function' && typeof GpaUtils !== 'undefined') ? Storage.getCourses() : [];
     const courseGradeMap = new Map();
+    const defaultScaleId = typeof Storage.getGpaScale === 'function' ? Storage.getGpaScale() : undefined;
     courses.forEach(c => {
-      const st = GpaUtils.courseStatus(c);
+      const st = GpaUtils.courseStatus(c, defaultScaleId);
       courseGradeMap.set(c.name.toLowerCase(), st.grade.letter);
     });
 
@@ -443,12 +444,16 @@ const History = (function() {
     const grouped = GpaUtils.groupBySemester(courses);
     const semesters = Object.keys(grouped);
 
+    const defaultScaleId = typeof Storage.getGpaScale === 'function' ? Storage.getGpaScale() : undefined;
+    const scaleMeta = GpaUtils.getScaleMeta ? GpaUtils.getScaleMeta(defaultScaleId) : null;
+    const maxGp = (scaleMeta && Number.isFinite(scaleMeta.maxGp) && scaleMeta.maxGp > 0) ? scaleMeta.maxGp : 4;
+
     const rows = semesters.map(sem => {
       const semCourses = grouped[sem];
-      const res = GpaUtils.semesterGpa(semCourses, { includeProjected: true });
+      const res = GpaUtils.semesterGpa(semCourses, { includeProjected: true, defaultScaleId });
       const gpaVal = res.totalCredits > 0 ? res.gpa : 0;
-      const barPct = Math.min(100, Math.max(0, (gpaVal / 4.0) * 100));
-      const grade = GpaUtils.rawToGrade((gpaVal / 4.0) * 100);
+      const barPct = Math.min(100, Math.max(0, (gpaVal / maxGp) * 100));
+      const grade = GpaUtils.gpaToGrade ? GpaUtils.gpaToGrade(gpaVal, defaultScaleId) : GpaUtils.rawToGrade((gpaVal / maxGp) * 100, defaultScaleId);
 
       return `
         <div class="flex flex-col gap-1 p-2.5 rounded-xl bg-surface-container-lowest/60">

@@ -136,9 +136,10 @@ const Achievements = (function() {
     // GPA Badges
     if (typeof Storage.getCourses === 'function' && typeof GpaUtils !== 'undefined') {
       const courses = Storage.getCourses();
+      const defaultScaleId = typeof Storage.getGpaScale === 'function' ? Storage.getGpaScale() : undefined;
       const finalizedOrComplete = courses.filter(c => {
         if (c.finalized) return true;
-        const st = GpaUtils.courseStatus(c);
+        const st = GpaUtils.courseStatus(c, defaultScaleId);
         return st.isComplete;
       });
 
@@ -148,7 +149,7 @@ const Achievements = (function() {
       }
 
       // CGPA milestones: 3.0, 3.5, 3.7, 4.0 (require total completed credits >= 15)
-      const gpaResult = GpaUtils.cgpa(courses, { includeProjected: false });
+      const gpaResult = GpaUtils.cgpa(courses, { includeProjected: false, defaultScaleId });
       if (gpaResult.totalCredits >= 15) {
         const milestones = [
           { threshold: 3.0, icon: '🥉' },
@@ -211,27 +212,30 @@ const Achievements = (function() {
    * Never subtracts XP, never awards twice for the same grade.
    * Checks semester bonus (+250 XP if >= 3.0, +400 XP if >= 3.7) once per semester label.
    */
+  function gpToXp(gp, maxGp = 4.00) {
+    const ratio = (Number.isFinite(gp) && maxGp > 0) ? (gp / maxGp) : 0;
+    if (ratio >= 1.00) return 150;
+    if (ratio >= 0.9375) return 130;
+    if (ratio >= 0.875) return 110;
+    if (ratio >= 0.75) return 90;
+    if (ratio >= 0.6875) return 75;
+    if (ratio >= 0.625) return 60;
+    if (ratio >= 0.5) return 45;
+    if (ratio >= 0.4375) return 30;
+    if (ratio >= 0.25) return 20;
+    if (ratio > 0) return 10;
+    return 0;
+  }
+
   function awardGpaXP(course, oldGradePoint) {
     if (!course || typeof GpaUtils === 'undefined') return 0;
-    const status = GpaUtils.courseStatus(course);
+    const defaultScaleId = typeof Storage.getGpaScale === 'function' ? Storage.getGpaScale() : undefined;
+    const status = GpaUtils.courseStatus(course, defaultScaleId);
     if (!status.isComplete && !course.finalized) return 0;
 
-    const letterXpMap = {
-      'A': 150,
-      'A-': 130,
-      'B+': 110,
-      'B': 90,
-      'B-': 75,
-      'C+': 60,
-      'C': 45,
-      'C-': 30,
-      'D+': 20,
-      'D': 10,
-      'D-': 5,
-      'F': 0
-    };
-
-    const targetXp = letterXpMap[status.grade.letter] !== undefined ? letterXpMap[status.grade.letter] : 0;
+    const scaleMeta = GpaUtils.getScaleMeta ? GpaUtils.getScaleMeta(status.scaleId) : null;
+    const maxGp = (scaleMeta && Number.isFinite(scaleMeta.maxGp)) ? scaleMeta.maxGp : 4.00;
+    const targetXp = gpToXp(status.grade.gp, maxGp);
     const previousXp = Number.isFinite(Number(course.xpAwarded)) ? Number(course.xpAwarded) : 0;
     const deltaXp = targetXp - previousXp;
 
@@ -250,12 +254,12 @@ const Achievements = (function() {
       const semCourses = allCourses.filter(c => (c.semester || '').trim() === semLabel);
 
       const allComplete = semCourses.length > 0 && semCourses.every(c => {
-        const st = GpaUtils.courseStatus(c);
+        const st = GpaUtils.courseStatus(c, defaultScaleId);
         return c.finalized || st.isComplete;
       });
 
       if (allComplete) {
-        const semResult = GpaUtils.semesterGpa(semCourses, { includeProjected: false });
+        const semResult = GpaUtils.semesterGpa(semCourses, { includeProjected: false, defaultScaleId });
         const xpState = Storage.loadData(Storage.KEYS.XP_STATE, Storage.DEFAULTS.xpState);
         const history = Array.isArray(xpState.history) ? xpState.history : [];
 

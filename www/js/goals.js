@@ -13,10 +13,10 @@ const Goals = (function() {
       weekSubtitle: document.getElementById('week-number-subtitle'),
       editGoalsBtn: document.getElementById('edit-goals-btn'),
       weekStrip: document.getElementById('week-strip-container'),
-      sessionsGoalValue: document.getElementById('tasks-goal-value'),
-      sessionsGoalMax: document.getElementById('tasks-goal-max'),
-      sessionsDonutFill: document.getElementById('tasks-donut-fill'),
-      sessionsPercentLabel: document.getElementById('tasks-percent-label'),
+      tasksGoalValue: document.getElementById('tasks-goal-value'),
+      tasksGoalMax: document.getElementById('tasks-goal-max'),
+      tasksDonutFill: document.getElementById('tasks-donut-fill'),
+      tasksPercentLabel: document.getElementById('tasks-percent-label'),
       hoursGoalValue: document.getElementById('hours-goal-value'),
       hoursDonutFill: document.getElementById('hours-donut-fill'),
       hoursPercentLabel: document.getElementById('hours-percent-label'),
@@ -46,15 +46,15 @@ const Goals = (function() {
       elements.weekSubtitle.textContent = `Week ${currentWeek}`;
     }
 
-    // Completed study sessions target
-    const currentSessions = Number.isFinite(Number(goals.current_sessions)) ? Number(goals.current_sessions) : 0;
-    const weeklySessionsTarget = Number.isFinite(Number(goals.weekly_sessions)) ? Number(goals.weekly_sessions) : 10;
-    const sessionsPct = weeklySessionsTarget > 0 ? Math.min(100, Math.round((currentSessions / weeklySessionsTarget) * 100)) : 0;
+    // Tasks Target
+    const currentTasks = Number.isFinite(Number(goals.current_tasks)) ? Number(goals.current_tasks) : 0;
+    const weeklyTasksTarget = Number.isFinite(Number(goals.weekly_tasks)) ? Number(goals.weekly_tasks) : 10;
+    const tasksPct = weeklyTasksTarget > 0 ? Math.min(100, Math.round((currentTasks / weeklyTasksTarget) * 100)) : 0;
 
-    if (elements.sessionsGoalValue) elements.sessionsGoalValue.textContent = currentSessions;
-    if (elements.sessionsGoalMax) elements.sessionsGoalMax.textContent = weeklySessionsTarget;
-    if (elements.sessionsDonutFill) updateCircle(elements.sessionsDonutFill, sessionsPct);
-    if (elements.sessionsPercentLabel) elements.sessionsPercentLabel.textContent = `${sessionsPct}% target reached`;
+    if (elements.tasksGoalValue) elements.tasksGoalValue.textContent = currentTasks;
+    if (elements.tasksGoalMax) elements.tasksGoalMax.textContent = weeklyTasksTarget;
+    if (elements.tasksDonutFill) updateCircle(elements.tasksDonutFill, tasksPct);
+    if (elements.tasksPercentLabel) elements.tasksPercentLabel.textContent = `${tasksPct}% target reached`;
 
     // Hours Target
     const rawHours = Number.isFinite(Number(goals.current_hours)) ? Number(goals.current_hours) : 0;
@@ -114,6 +114,7 @@ const Goals = (function() {
 
     const weekStart = Storage.getWeekStart ? Storage.getWeekStart(new Date()) : new Date();
     const weekStartStr = Storage.formatDate(weekStart);
+    const tasks = Storage.getTasks ? Storage.getTasks() : [];
     const sessions = Storage.getSessionsSince ? Storage.getSessionsSince(weekStartStr) : [];
     const goals = Storage.getGoals ? Storage.getGoals() : {};
     const todayStr = Storage.formatDate(new Date());
@@ -132,18 +133,22 @@ const Goals = (function() {
         isWeekend: i >= 5,
         isToday: dateStr === todayStr,
         isFuture: d > new Date(),
-        completedSessions: 0,
+        completedTasks: 0,
         workMinutes: 0
       };
     }
 
+    const completionEvents = Storage.getCompletionEvents ? Storage.getCompletionEvents(weekStartStr) : [];
+    completionEvents.forEach(e => {
+      if (dailyData[e.date]) {
+        dailyData[e.date].completedTasks++;
+      }
+    });
+
     sessions.forEach(s => {
-      if (!s.completedAt) return;
-      const dStr = s.completedAt.slice(0, 10);
-      if (!dailyData[dStr]) return;
-      if (s.type === 'work') {
-        dailyData[dStr].completedSessions++;
-        dailyData[dStr].workMinutes += (s.duration || 0);
+      if (s.type === 'work' && s.completedAt) {
+        const dStr = s.completedAt.slice(0, 10);
+        if (dailyData[dStr]) dailyData[dStr].workMinutes += (s.duration || 0);
       }
     });
 
@@ -152,11 +157,11 @@ const Goals = (function() {
 
     const html = Object.keys(dailyData).map(dateStr => {
       const day = dailyData[dateStr];
-      const sessionTarget = day.isWeekend ? (goals.weekend_daily_sessions || 1) : (goals.daily_sessions || 2);
+      const taskTarget = day.isWeekend ? (goals.weekend_daily_tasks || 1) : (goals.daily_tasks || 2);
       const hourTarget = day.isWeekend ? (goals.weekend_daily_hours || 1.5) : (goals.daily_hours || 3);
       const minuteTarget = hourTarget * 60;
 
-      const tPct = sessionTarget > 0 ? Math.min(100, (day.completedSessions / sessionTarget) * 100) : 0;
+      const tPct = taskTarget > 0 ? Math.min(100, (day.completedTasks / taskTarget) * 100) : 0;
       const mPct = minuteTarget > 0 ? Math.min(100, (day.workMinutes / minuteTarget) * 100) : 0;
       const avgPct = day.isFuture ? 0 : Math.round((tPct + mPct) / 2);
       totalPctSum += avgPct;
@@ -224,8 +229,8 @@ const Goals = (function() {
       <form id="goals-form" class="flex flex-col gap-3">
         <h4 class="font-headline-sm text-headline-sm text-text-primary mb-1">Weekly Goals</h4>
         <div class="flex flex-col gap-1">
-          <label class="font-label-sm text-label-sm text-text-secondary" for="weekly-sessions">Weekly Session Goal</label>
-          <input type="number" class="w-full bg-surface-container-lowest/80 rounded-xl px-3 py-2 text-text-primary text-body-md border border-glass-border outline-none focus:border-primary-container" id="weekly-sessions" name="weekly_sessions" min="1" max="100" value="${goals.weekly_sessions || 10}" required>
+          <label class="font-label-sm text-label-sm text-text-secondary" for="weekly-tasks">Weekly Task Goal</label>
+          <input type="number" class="w-full bg-surface-container-lowest/80 rounded-xl px-3 py-2 text-text-primary text-body-md border border-glass-border outline-none focus:border-primary-container" id="weekly-tasks" name="weekly_tasks" min="1" max="100" value="${goals.weekly_tasks || 10}" required>
         </div>
         <div class="flex flex-col gap-1">
           <label class="font-label-sm text-label-sm text-text-secondary" for="weekly-hours">Weekly Study Hours Goal</label>
@@ -234,8 +239,8 @@ const Goals = (function() {
 
         <h4 class="font-headline-sm text-headline-sm text-text-primary mb-1 mt-2">Daily Goals</h4>
         <div class="flex flex-col gap-1">
-          <label class="font-label-sm text-label-sm text-text-secondary" for="daily-sessions">Daily Session Goal</label>
-          <input type="number" class="w-full bg-surface-container-lowest/80 rounded-xl px-3 py-2 text-text-primary text-body-md border border-glass-border outline-none focus:border-primary-container" id="daily-sessions" name="daily_sessions" min="1" max="50" value="${goals.daily_sessions || 2}" required>
+          <label class="font-label-sm text-label-sm text-text-secondary" for="daily-tasks">Daily Task Goal</label>
+          <input type="number" class="w-full bg-surface-container-lowest/80 rounded-xl px-3 py-2 text-text-primary text-body-md border border-glass-border outline-none focus:border-primary-container" id="daily-tasks" name="daily_tasks" min="1" max="50" value="${goals.daily_tasks || 2}" required>
         </div>
         <div class="flex flex-col gap-1">
           <label class="font-label-sm text-label-sm text-text-secondary" for="daily-hours">Daily Study Hours Goal</label>
@@ -244,8 +249,8 @@ const Goals = (function() {
 
         <h4 class="font-headline-sm text-headline-sm text-text-primary mb-1 mt-2">Weekend Goals</h4>
         <div class="flex flex-col gap-1">
-          <label class="font-label-sm text-label-sm text-text-secondary" for="weekend-daily-sessions">Weekend Session Goal</label>
-          <input type="number" class="w-full bg-surface-container-lowest/80 rounded-xl px-3 py-2 text-text-primary text-body-md border border-glass-border outline-none focus:border-primary-container" id="weekend-daily-sessions" name="weekend_daily_sessions" min="1" max="50" value="${goals.weekend_daily_sessions || 1}" required>
+          <label class="font-label-sm text-label-sm text-text-secondary" for="weekend-daily-tasks">Weekend Task Goal</label>
+          <input type="number" class="w-full bg-surface-container-lowest/80 rounded-xl px-3 py-2 text-text-primary text-body-md border border-glass-border outline-none focus:border-primary-container" id="weekend-daily-tasks" name="weekend_daily_tasks" min="1" max="50" value="${goals.weekend_daily_tasks || 1}" required>
         </div>
         <div class="flex flex-col gap-1">
           <label class="font-label-sm text-label-sm text-text-secondary" for="weekend-daily-hours">Weekend Study Hours Goal</label>
@@ -275,11 +280,11 @@ const Goals = (function() {
       e.preventDefault();
       const formData = new FormData(form);
       Storage.updateGoals({
-        weekly_sessions: parseInt(formData.get('weekly_sessions'), 10),
+        weekly_tasks: parseInt(formData.get('weekly_tasks'), 10),
         weekly_hours: parseFloat(formData.get('weekly_hours')),
-        daily_sessions: parseInt(formData.get('daily_sessions'), 10),
+        daily_tasks: parseInt(formData.get('daily_tasks'), 10),
         daily_hours: parseFloat(formData.get('daily_hours')),
-        weekend_daily_sessions: parseInt(formData.get('weekend_daily_sessions'), 10),
+        weekend_daily_tasks: parseInt(formData.get('weekend_daily_tasks'), 10),
         weekend_daily_hours: parseFloat(formData.get('weekend_daily_hours')),
         target_gpa: parseFloat(formData.get('target_gpa'))
       });
@@ -301,14 +306,12 @@ const Goals = (function() {
     if (elements.editGoalsBtn) {
       elements.editGoalsBtn.onclick = openEditGoalsModal;
     }
-    const refreshGoals = () => {
+    window.addEventListener('studyflow_taskDataChanged', () => {
       renderGoalsDisplay();
       renderWeekStrip();
       renderDailyProgress();
       renderStreakDots();
-    };
-    window.addEventListener('studyflow_taskDataChanged', refreshGoals);
-    window.addEventListener('studyflow_sessionDataChanged', refreshGoals);
+    });
   }
 
   function init() {

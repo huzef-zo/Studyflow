@@ -177,7 +177,8 @@ const App = (function() {
     let cgpaDisplay = '0.00';
     if (typeof GpaUtils !== 'undefined' && Storage.getCourses) {
       const courses = Storage.getCourses();
-      const res = GpaUtils.cgpa(courses, { includeProjected: true });
+      const defaultScaleId = typeof Storage.getGpaScale === 'function' ? Storage.getGpaScale() : undefined;
+      const res = GpaUtils.cgpa(courses, { includeProjected: true, defaultScaleId });
       cgpaDisplay = res.totalCredits > 0 ? res.gpa.toFixed(2) : '0.00';
     }
 
@@ -409,7 +410,8 @@ const App = (function() {
               </button>
               <div class="hidden absolute top-full mt-2 inset-x-0 z-30 rounded-2xl bg-surface-container-high/95 backdrop-blur-xl p-2 shadow-2xl flex flex-col gap-1 max-h-48 overflow-y-auto" id="course-menu">
                 ${courses.map(c => {
-                  const cGrade = (typeof GpaUtils !== 'undefined') ? GpaUtils.courseStatus(c).grade.letter : null;
+                  const defaultScaleId = typeof Storage.getGpaScale === 'function' ? Storage.getGpaScale() : undefined;
+                  const cGrade = (typeof GpaUtils !== 'undefined') ? GpaUtils.courseStatus(c, defaultScaleId).grade.letter : null;
                   return `
                   <div class="px-3 py-2 rounded-xl flex items-center gap-3 cursor-pointer hover:bg-surface-variant transition-colors" data-course="${escapeHtml(c.name)}">
                     <div class="w-2.5 h-2.5 rounded-full" style="background-color: ${escapeHtml(c.color || '#2563EB')};"></div>

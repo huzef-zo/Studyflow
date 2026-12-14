@@ -57,8 +57,70 @@ const Gpa = (function() {
       semesterTabsContainer: document.getElementById('semester-tabs-container'),
       toggleAllCoursesBtn: document.getElementById('toggle-all-courses-btn'),
       coursesListContainer: document.getElementById('courses-list-container'),
-      addCourseBtn: document.getElementById('add-course-btn')
+      addCourseBtn: document.getElementById('add-course-btn'),
+      gpaScaleSelect: document.getElementById('gpa-scale-select'),
+      scaleRefCard: document.getElementById('grading-scale-ref-card'),
+      scaleRefToggle: document.getElementById('grading-scale-ref-toggle'),
+      scaleRefBody: document.getElementById('grading-scale-ref-body'),
+      scaleRefChevron: document.getElementById('grading-scale-ref-chevron'),
+      scaleRefTitle: document.getElementById('grading-scale-ref-title'),
+      scaleRefTableContainer: document.getElementById('grading-scale-ref-table-container')
     };
+  }
+
+  function getActiveScaleId() {
+    if (Storage.getGpaScale) return Storage.getGpaScale();
+    return GpaUtils.DEFAULT_SCALE_ID;
+  }
+
+  function populateGlobalScaleSelect() {
+    if (!elements.gpaScaleSelect) return;
+    const activeScaleId = getActiveScaleId();
+    const ids = GpaUtils.SCALE_IDS || Object.keys(GpaUtils.GRADING_SCALES);
+    elements.gpaScaleSelect.innerHTML = ids.map(id => {
+      const meta = GpaUtils.getScaleMeta(id);
+      return `<option value="${App.escapeHtml(id)}"${id === activeScaleId ? ' selected' : ''}>${App.escapeHtml(meta.name)}</option>`;
+    }).join('');
+    elements.gpaScaleSelect.value = activeScaleId;
+  }
+
+  function renderScaleReferenceCard() {
+    if (!elements.scaleRefTableContainer) return;
+    const activeScaleId = getActiveScaleId();
+    const meta = GpaUtils.getScaleMeta(activeScaleId);
+    const rows = meta.rows || [];
+
+    if (elements.scaleRefTitle) {
+      elements.scaleRefTitle.textContent = `Grading scale (${meta.name})`;
+    }
+
+    const tableRows = rows.map((row, idx) => {
+      const upper = idx === 0 ? 100 : (rows[idx - 1].min - 1);
+      const rangeStr = row.min === upper ? `${row.min}` : `${row.min}–${upper}`;
+      const isFx = row.letter === 'Fx' && row.fail;
+      return `
+        <tr class="border-t border-glass-border-subtle ${row.fail ? 'text-error' : 'text-text-primary'}">
+          <td class="py-1.5 pr-2 font-mono-timer text-body-sm">${App.escapeHtml(rangeStr)}</td>
+          <td class="py-1.5 px-2 font-label-sm font-semibold">${App.escapeHtml(row.letter)}${isFx ? ' <span class="text-[10px] font-normal text-error/80">(retake final)</span>' : ''}</td>
+          <td class="py-1.5 pl-2 font-mono-timer text-body-sm text-right">${row.gp.toFixed(2)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    elements.scaleRefTableContainer.innerHTML = `
+      <table class="w-full text-left border-collapse">
+        <thead>
+          <tr class="text-text-secondary font-label-sm text-[11px] uppercase tracking-wider">
+            <th class="pb-1.5 pr-2 font-semibold">Marks</th>
+            <th class="pb-1.5 px-2 font-semibold">Letter</th>
+            <th class="pb-1.5 pl-2 font-semibold text-right">Grade Point</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${tableRows}
+        </tbody>
+      </table>
+    `;
   }
 
   function getAvailableSemesters(courses) {
@@ -129,12 +191,16 @@ const Gpa = (function() {
   function renderSummary() {
     const courses = Storage.getCourses ? Storage.getCourses() : [];
     const goals = Storage.getGoals ? Storage.getGoals() : {};
-    const targetGpa = Number.isFinite(Number(goals.target_gpa)) ? Number(goals.target_gpa) : 3.50;
+    const defaultScaleId = getActiveScaleId();
+    const scaleMeta = GpaUtils.getScaleMeta(defaultScaleId);
+    const maxGp = Number.isFinite(scaleMeta.maxGp) ? scaleMeta.maxGp : 4;
+    const defaultTarget = Math.min(maxGp, 3.5);
+    const targetGpa = Number.isFinite(Number(goals.target_gpa)) ? Number(goals.target_gpa) : defaultTarget;
 
     // Cumulative GPA
-    const cgpaResult = GpaUtils.cgpa(courses, { includeProjected });
+    const cgpaResult = GpaUtils.cgpa(courses, { includeProjected, defaultScaleId });
     const cgpaVal = cgpaResult.gpa;
-    const cgpaGrade = GpaUtils.rawToGrade((cgpaVal / 4.0) * 100);
+    const cgpaGrade = GpaUtils.gpaToGrade(cgpaVal, defaultScaleId);
 
     if (elements.cgpaStatValue) {
       elements.cgpaStatValue.textContent = cgpaResult.totalCredits > 0 ? cgpaVal.toFixed(2) : '0.00';
@@ -167,7 +233,7 @@ const Gpa = (function() {
       semCourses = courses.filter(c => (c.semester || 'Unassigned') === semesters[0]);
     }
 
-    const semResult = GpaUtils.semesterGpa(semCourses, { includeProjected });
+    const semResult = GpaUtils.semesterGpa(semCourses, { includeProjected, defaultScaleId });
     if (elements.semesterGpaStatValue) {
       elements.semesterGpaStatValue.textContent = semResult.totalCredits > 0 ? semResult.gpa.toFixed(2) : '0.00';
     }
@@ -214,11 +280,13 @@ const Gpa = (function() {
         </span>
       `;
     }
+    const isFx = status.grade.letter === 'Fx' && status.grade.fail;
     return `
       <div class="flex items-baseline gap-1">
-        <span class="font-display-lg text-[22px] font-bold text-text-primary leading-none">${status.grade.letter}</span>
+        <span class="font-display-lg text-[22px] font-bold ${status.grade.fail ? 'text-error' : 'text-text-primary'} leading-none">${App.escapeHtml(status.grade.letter)}</span>
         <span class="font-label-sm text-[12px] text-text-secondary">(${status.grade.gp.toFixed(2)})</span>
       </div>
+      ${isFx ? '<span class="px-1.5 py-0.5 mt-0.5 text-[10px] font-label-sm rounded-full bg-error/15 text-error border border-error/30 font-semibold whitespace-nowrap">Fx - retake final</span>' : ''}
       <span class="font-label-sm text-[10px] ${status.grade.isProjected ? 'text-text-muted' : 'text-primary-container'}">
         ${status.grade.isProjected ? 'Projected' : 'Complete'}
       </span>
@@ -240,21 +308,23 @@ const Gpa = (function() {
     return `${courseName}, ${isExpanded ? 'expanded' : 'collapsed'}. ${isExpanded ? 'Tap to collapse' : 'Tap to expand'}`;
   }
 
-  function renderWhatDoINeedHtml(course, status, targetGrade) {
+  function renderWhatDoINeedHtml(course, status, targetGpa, defaultScaleId) {
     const isComplete = status.isComplete || course.finalized;
     if (isComplete || status.ungradedMax <= 0) {
       return '';
     }
 
-    const targetMarks = [
-      { label: 'A (4.0)', mark: 93, letter: 'A' },
-      { label: 'A- (3.7)', mark: 90, letter: 'A-' },
-      { label: 'B+ (3.3)', mark: 87, letter: 'B+' },
-      { label: 'B (3.0)', mark: 83, letter: 'B' },
-      { label: 'B- (2.7)', mark: 80, letter: 'B-' },
-      { label: 'C+ (2.3)', mark: 77, letter: 'C+' },
-      { label: 'C (2.0)', mark: 73, letter: 'C' }
-    ];
+    const effectiveScaleId = status.scaleId || GpaUtils.getEffectiveScaleId(course, defaultScaleId);
+    const scaleRows = GpaUtils.getScaleRows(effectiveScaleId);
+    const targetMarks = scaleRows
+      .filter(row => row.gp > 0)
+      .map(row => ({
+        label: `${row.letter} (${row.gp.toFixed(2)})`,
+        mark: row.min,
+        letter: row.letter,
+        gp: row.gp
+      }));
+    const targetRow = GpaUtils.getTargetRow(targetGpa, effectiveScaleId);
 
     return `
       <div class="mt-3 pt-3 border-t border-glass-border">
@@ -264,8 +334,8 @@ const Gpa = (function() {
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           ${targetMarks.map(tm => {
-            const req = GpaUtils.requiredOnRemaining(course, tm.mark);
-            const isTargetMatch = tm.letter === targetGrade.letter;
+            const req = GpaUtils.requiredOnRemaining(course, tm.mark, defaultScaleId);
+            const isTargetMatch = Boolean(targetRow && tm.letter === targetRow.letter && tm.mark === targetRow.min);
             let text = '';
             let bgClass = 'bg-surface-container-lowest/60 text-text-secondary';
             if (req.status === 'secured') {
@@ -301,7 +371,7 @@ const Gpa = (function() {
     const courses = Storage.getCourses ? Storage.getCourses() : [];
     const course = courses.find(c => c.id === courseId);
     if (course && toggleEl) {
-      const status = GpaUtils.courseStatus(course);
+      const status = GpaUtils.courseStatus(course, getActiveScaleId());
       toggleEl.setAttribute('aria-expanded', String(isExpanded));
       toggleEl.setAttribute('aria-label', getCourseToggleAriaLabel(course.name, isExpanded, status));
     }
@@ -377,10 +447,10 @@ const Gpa = (function() {
       return;
     }
 
-    const status = GpaUtils.courseStatus(course);
+    const defaultScaleId = getActiveScaleId();
+    const status = GpaUtils.courseStatus(course, defaultScaleId);
     const goals = Storage.getGoals ? Storage.getGoals() : {};
     const targetGpa = Number.isFinite(Number(goals.target_gpa)) ? Number(goals.target_gpa) : 3.50;
-    const targetGrade = GpaUtils.rawToGrade((targetGpa / 4.0) * 100);
     const progressPct = Math.min(100, Math.round(status.currentMark));
     const isExpanded = expandedCourseIds.has(courseId);
 
@@ -407,7 +477,7 @@ const Gpa = (function() {
     // Update What-If section
     const whatIfSlot = card.querySelector('.course-what-if-slot');
     if (whatIfSlot) {
-      whatIfSlot.innerHTML = renderWhatDoINeedHtml(course, status, targetGrade);
+      whatIfSlot.innerHTML = renderWhatDoINeedHtml(course, status, targetGpa, defaultScaleId);
     }
 
     // Update Toggle aria-label
@@ -446,8 +516,8 @@ const Gpa = (function() {
     }
 
     const goals = Storage.getGoals ? Storage.getGoals() : {};
+    const defaultScaleId = getActiveScaleId();
     const targetGpa = Number.isFinite(Number(goals.target_gpa)) ? Number(goals.target_gpa) : 3.50;
-    const targetGrade = GpaUtils.rawToGrade((targetGpa / 4.0) * 100);
 
     // Calculate semester focus hours cutoff (e.g. past 120 days or all)
     const semesterCutoff = new Date();
@@ -455,7 +525,7 @@ const Gpa = (function() {
     const semesterCutoffIso = semesterCutoff.toISOString().slice(0, 10);
 
     elements.coursesListContainer.innerHTML = displayCourses.map(course => {
-      const status = GpaUtils.courseStatus(course);
+      const status = GpaUtils.courseStatus(course, defaultScaleId);
       const components = Array.isArray(course.components) ? course.components : [];
 
       let focusHours = 0;
@@ -467,7 +537,7 @@ const Gpa = (function() {
       const courseColor = course.color || '#2563EB';
       const isExpanded = expandedCourseIds.has(course.id);
       const progressPct = Math.min(100, Math.round(status.currentMark));
-      const whatDoINeedHtml = renderWhatDoINeedHtml(course, status, targetGrade);
+      const whatDoINeedHtml = renderWhatDoINeedHtml(course, status, targetGpa, defaultScaleId);
 
       return `
         <div class="w-full bg-surface-glass backdrop-blur-xl rounded-lg p-space-md shadow-sm border border-glass-border flex flex-col gap-3 transition-all course-card" data-course-id="${App.escapeHtml(course.id)}" data-expanded="${isExpanded}">
@@ -625,7 +695,7 @@ const Gpa = (function() {
 
         const oldCourses = Storage.getCourses ? Storage.getCourses() : [];
         const oldCourse = oldCourses.find(c => c.id === courseId);
-        const oldStatus = oldCourse ? GpaUtils.courseStatus(oldCourse) : null;
+        const oldStatus = oldCourse ? GpaUtils.courseStatus(oldCourse, getActiveScaleId()) : null;
         const oldGp = oldStatus ? oldStatus.grade.gp : null;
 
         const updated = Storage.setComponentScore(courseId, componentId, val);
@@ -651,6 +721,9 @@ const Gpa = (function() {
     const credits = existingCourse ? existingCourse.creditHours : 3;
     const semester = existingCourse ? (existingCourse.semester || '') : (selectedSemester !== 'all' ? selectedSemester : 'Year 1 - Sem 1');
     const finalized = existingCourse ? Boolean(existingCourse.finalized) : false;
+    const currentScaleId = existingCourse && existingCourse.scaleId ? existingCourse.scaleId : '';
+    const scaleIds = GpaUtils.SCALE_IDS || Object.keys(GpaUtils.GRADING_SCALES);
+    const activeScaleMeta = GpaUtils.getScaleMeta(getActiveScaleId());
 
     let components = existingCourse && Array.isArray(existingCourse.components)
       ? existingCourse.components.map(c => ({ ...c }))
@@ -731,6 +804,20 @@ const Gpa = (function() {
               class="w-full bg-surface-container-lowest/80 rounded-xl px-3 py-2 text-text-primary text-body-md border border-glass-border outline-none focus:border-primary-container"
             />
           </div>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label class="font-label-sm text-label-sm text-text-secondary" for="course-scale-select">Grading scale</label>
+          <select
+            id="course-scale-select"
+            class="w-full bg-surface-container-lowest/80 rounded-xl px-3 py-2 text-text-primary text-body-md border border-glass-border outline-none focus:border-primary-container cursor-pointer"
+          >
+            <option value=""${currentScaleId === '' ? ' selected' : ''}>Use default (${App.escapeHtml(activeScaleMeta.name)})</option>
+            ${scaleIds.map(id => {
+              const meta = GpaUtils.getScaleMeta(id);
+              return `<option value="${App.escapeHtml(id)}"${currentScaleId === id ? ' selected' : ''}>${App.escapeHtml(meta.name)}</option>`;
+            }).join('')}
+          </select>
         </div>
 
         <div class="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-lowest/60 border border-glass-border">
@@ -881,6 +968,9 @@ const Gpa = (function() {
         const creditsInput = modal.querySelector('#course-credits-input');
         const semesterInput = modal.querySelector('#course-semester-input');
         const finalizedBox = modal.querySelector('#course-finalized-checkbox');
+        const scaleSelect = modal.querySelector('#course-scale-select');
+        const rawScaleId = scaleSelect ? scaleSelect.value.trim() : '';
+        const selectedScaleId = rawScaleId && GpaUtils.isValidScaleId(rawScaleId) ? rawScaleId : null;
 
         const courseName = nameInput ? nameInput.value.trim() : '';
         if (!courseName) {
@@ -952,12 +1042,18 @@ const Gpa = (function() {
           semester: courseSemester,
           subject: courseName,
           finalized: Boolean(finalizedBox && finalizedBox.checked),
+          scaleId: selectedScaleId,
           components: updatedComponents
         };
 
         if (isEdit) {
+          const prevFinalized = Boolean(existingCourse.finalized);
+          const prevComponentsJson = JSON.stringify((existingCourse.components || []).map(c => ({ id: c.id, max: c.max, earned: c.earned })));
+          const nextComponentsJson = JSON.stringify(updatedComponents.map(c => ({ id: c.id, max: c.max, earned: c.earned })));
+          const gradeInputsChanged = (courseData.finalized !== prevFinalized) || (nextComponentsJson !== prevComponentsJson);
+
           const updated = Storage.updateCourse(existingCourse.id, courseData);
-          if (updated && typeof Achievements !== 'undefined' && Achievements.awardGpaXP) {
+          if (updated && gradeInputsChanged && typeof Achievements !== 'undefined' && Achievements.awardGpaXP) {
             Achievements.awardGpaXP(updated, null);
           }
           App.showToast('Course updated!', 'success');
@@ -1010,18 +1106,20 @@ const Gpa = (function() {
 
   function openEditTargetGpaModal() {
     const goals = Storage.getGoals ? Storage.getGoals() : {};
-    const currentTarget = Number.isFinite(Number(goals.target_gpa)) ? Number(goals.target_gpa) : 3.50;
+    const scaleMeta = GpaUtils.getScaleMeta(getActiveScaleId());
+    const maxGp = Number.isFinite(scaleMeta.maxGp) ? scaleMeta.maxGp : 4;
+    const currentTarget = Number.isFinite(Number(goals.target_gpa)) ? Number(goals.target_gpa) : Math.min(maxGp, 3.50);
 
     const content = `
       <form id="target-gpa-form" class="flex flex-col gap-3">
         <label class="font-label-sm text-label-sm text-text-secondary" for="modal-target-gpa-input">
-          Target Cumulative GPA (0.00 – 4.00)
+          Target Cumulative GPA (0.00 – ${maxGp.toFixed(2)})
         </label>
         <input
           type="number"
           id="modal-target-gpa-input"
           min="0"
-          max="4"
+          max="${maxGp}"
           step="0.05"
           required
           value="${currentTarget.toFixed(2)}"
@@ -1050,8 +1148,8 @@ const Gpa = (function() {
       saveBtn.addEventListener('click', () => {
         const input = modal.querySelector('#modal-target-gpa-input');
         const val = input ? parseFloat(input.value) : NaN;
-        if (!Number.isFinite(val) || val < 0 || val > 4) {
-          App.showToast('Target GPA must be between 0.00 and 4.00', 'warning');
+        if (!Number.isFinite(val) || val < 0 || val > maxGp) {
+          App.showToast(`Target GPA must be between 0.00 and ${maxGp.toFixed(2)}`, 'warning');
           if (input) input.focus();
           return;
         }
@@ -1116,6 +1214,34 @@ const Gpa = (function() {
       });
     }
 
+    if (elements.gpaScaleSelect) {
+      elements.gpaScaleSelect.addEventListener('change', () => {
+        const nextScale = elements.gpaScaleSelect.value;
+        if (Storage.updateSetting('gpa_scale', nextScale)) {
+          render();
+        }
+      });
+    }
+
+    if (elements.scaleRefToggle && elements.scaleRefCard && elements.scaleRefBody) {
+      elements.scaleRefToggle.addEventListener('click', () => {
+        const isExpanded = elements.scaleRefCard.getAttribute('data-expanded') === 'true';
+        const willExpand = !isExpanded;
+        elements.scaleRefCard.setAttribute('data-expanded', String(willExpand));
+        elements.scaleRefToggle.setAttribute('aria-expanded', String(willExpand));
+        if (willExpand) {
+          elements.scaleRefBody.removeAttribute('inert');
+          elements.scaleRefBody.setAttribute('aria-hidden', 'false');
+        } else {
+          elements.scaleRefBody.setAttribute('inert', '');
+          elements.scaleRefBody.setAttribute('aria-hidden', 'true');
+        }
+        if (elements.scaleRefChevron) {
+          elements.scaleRefChevron.style.transform = willExpand ? 'rotate(180deg)' : 'rotate(0deg)';
+        }
+      });
+    }
+
     window.addEventListener('studyflow_taskDataChanged', render);
   }
 
@@ -1127,12 +1253,15 @@ const Gpa = (function() {
   }
 
   function render() {
+    populateGlobalScaleSelect();
     renderSemesterTabs();
     renderSummary();
     renderCoursesList();
+    renderScaleReferenceCard();
   }
 
   function init() {
+    if (Storage.migrateGpaScale) Storage.migrateGpaScale();
     loadExpandedState();
     initElements();
     setupEventListeners();

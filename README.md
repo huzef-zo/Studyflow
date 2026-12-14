@@ -106,27 +106,42 @@ All data is stored in localStorage under these keys:
 
 ## Grading Scale & Course Defaults
 
-### University Grading Scale Table
-The default grading scale is defined centrally inside `js/gpa-utils.js` within `GRADING_SCALE`:
+### University Grading Scale Presets
+Grading scales are defined centrally inside `js/gpa-utils.js` within the single `GRADING_SCALES` constant. Each preset has an `id`, `name`, `maxGp`, and `rows` (sorted descending by `min`):
 
-```javascript
-const GRADING_SCALE = [
-  { min: 93, gp: 4.00, letter: 'A',  label: 'Excellent' },
-  { min: 90, gp: 3.70, letter: 'A-', label: 'Excellent' },
-  { min: 87, gp: 3.30, letter: 'B+', label: 'Very Good' },
-  { min: 83, gp: 3.00, letter: 'B',  label: 'Good' },
-  { min: 80, gp: 2.70, letter: 'B-', label: 'Good' },
-  { min: 77, gp: 2.30, letter: 'C+', label: 'Satisfactory' },
-  { min: 73, gp: 2.00, letter: 'C',  label: 'Satisfactory' },
-  { min: 70, gp: 1.70, letter: 'C-', label: 'Fair' },
-  { min: 67, gp: 1.30, letter: 'D+', label: 'Poor' },
-  { min: 63, gp: 1.00, letter: 'D',  label: 'Poor' },
-  { min: 60, gp: 0.70, letter: 'D-', label: 'Very Poor' },
-  { min: 0,  gp: 0.00, letter: 'F',  label: 'Fail' }
-];
-```
+- **`scale_b` (default for new installs) — `Scale B - A+ to Fx`**:
+  | Marks | Letter | Grade Point | Label |
+  |-------|--------|-------------|-------|
+  | 90–100 | A+ | 4.00 | Excellent |
+  | 85–89 | A | 4.00 | Excellent |
+  | 80–84 | A- | 3.75 | Very Good |
+  | 75–79 | B+ | 3.50 | Very Good |
+  | 70–74 | B | 3.00 | Good |
+  | 65–69 | B- | 2.75 | Good |
+  | 60–64 | C+ | 2.50 | Satisfactory |
+  | 50–59 | C | 2.00 | Satisfactory |
+  | 45–49 | C- | 1.75 | Fair |
+  | 40–44 | D | 1.00 | Poor |
+  | 35–39 | Fx | 0.00 | Fail (final exam retake / re-exam eligible — *assumed*) |
+  | 0–34 | F | 0.00 | Fail (*assumed*) |
 
-To modify grade boundaries or letter mappings, update the `GRADING_SCALE` array in `js/gpa-utils.js`.
+- **`scale_a` (original scale, preserved for existing users on migration) — `Scale A - A to F`**:
+  | Marks | Letter | Grade Point | Label |
+  |-------|--------|-------------|-------|
+  | 93–100 | A | 4.00 | Excellent |
+  | 90–92 | A- | 3.70 | Excellent |
+  | 87–89 | B+ | 3.30 | Very Good |
+  | 83–86 | B | 3.00 | Good |
+  | 80–82 | B- | 2.70 | Good |
+  | 77–79 | C+ | 2.30 | Satisfactory |
+  | 73–76 | C | 2.00 | Satisfactory |
+  | 70–72 | C- | 1.70 | Fair |
+  | 67–69 | D+ | 1.30 | Poor |
+  | 63–66 | D | 1.00 | Poor |
+  | 60–62 | D- | 0.70 | Very Poor |
+  | 0–59 | F | 0.00 | Fail |
+
+To add another grading scale, add a new key to `GRADING_SCALES` in `js/gpa-utils.js` with `{ id, name, maxGp, rows }` where each row is `{ min, gp, letter, label, fail }` sorted descending by `min` (set `fail: true` for any row with `gp: 0`). The global selector, per-course override dropdown, "What Do I Need?" targets, reference table, validation whitelist, and XP ratio mapping all read from this single constant automatically.
 
 ### Default Course Assessment Weights
 Every newly created course initializes with standard default assessment components summing to 100:

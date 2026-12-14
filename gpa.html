@@ -11,8 +11,8 @@
   <link rel="manifest" href="./manifest.json"/>
 
   <title>GPA Calculator - StudyFlow</title>
-  <link rel="stylesheet" href="css/tailwind.css?v=v2026-11-18-01"/>
-  <link rel="stylesheet" href="css/app.css?v=v2026-11-18-01"/>
+  <link rel="stylesheet" href="css/tailwind.css?v=v2026-12-14-01"/>
+  <link rel="stylesheet" href="css/app.css?v=v2026-12-14-01"/>
 </head>
 <body class="bg-surface-base text-on-surface font-body-md text-body-md flex flex-col relative antialiased selection:bg-primary-container selection:text-surface-base min-h-dvh">
   <!-- Radial Ambient Glow -->
@@ -28,16 +28,32 @@
     <div class="flex flex-col w-full pb-10 space-y-space-lg select-none">
 
       <!-- Top Bar: Title & Action Controls -->
-      <div class="flex items-center justify-between pt-space-xs">
-        <div>
-          <h1 class="font-headline-lg-mobile text-headline-lg-mobile font-bold text-text-primary tracking-tight">GPA Calculator</h1>
-          <p class="font-body-sm text-body-sm text-text-secondary mt-0.5" id="gpa-subtitle">Academic standing & what-if analysis</p>
+      <div class="flex flex-col gap-3 pt-space-xs">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h1 class="font-headline-lg-mobile text-headline-lg-mobile font-bold text-text-primary tracking-tight">GPA Calculator</h1>
+            <p class="font-body-sm text-body-sm text-text-secondary mt-0.5" id="gpa-subtitle">Academic standing & what-if analysis</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-surface-base font-semibold shadow-sm active:scale-95 transition-all hover:bg-accent-hover" id="add-course-btn" type="button" aria-label="Add new course">
+              <span class="material-symbols-outlined text-[18px]">add</span>
+              <span class="font-label-sm text-label-sm">Add Course</span>
+            </button>
+          </div>
         </div>
-        <div class="flex items-center gap-2">
-          <button class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-surface-base font-semibold shadow-sm active:scale-95 transition-all hover:bg-accent-hover" id="add-course-btn" type="button" aria-label="Add new course">
-            <span class="material-symbols-outlined text-[18px]">add</span>
-            <span class="font-label-sm text-label-sm">Add Course</span>
-          </button>
+
+        <!-- Global Grading Scale Selector -->
+        <div class="flex flex-col gap-1 bg-surface-glass backdrop-blur-xl rounded-lg px-space-md py-2.5 border border-glass-border-subtle">
+          <div class="flex items-center justify-between gap-3">
+            <label for="gpa-scale-select" class="font-label-sm text-label-sm font-semibold text-text-primary whitespace-nowrap">Grading scale</label>
+            <select
+              id="gpa-scale-select"
+              class="bg-surface-container-lowest/80 rounded-xl px-3 py-1.5 text-text-primary font-label-sm text-label-sm border border-glass-border outline-none focus:border-primary-container cursor-pointer min-w-0 max-w-[220px]"
+            >
+              <!-- Populated by JS from GpaUtils.GRADING_SCALES -->
+            </select>
+          </div>
+          <p class="font-body-sm text-[11px] text-text-muted">Courses set to 'Use default' will be re-graded.</p>
         </div>
       </div>
 
@@ -139,18 +155,40 @@
         <!-- Rendered by JS or Empty State -->
       </div>
 
+      <!-- Collapsible Grading Scale Reference Card -->
+      <div class="w-full bg-surface-glass backdrop-blur-xl rounded-lg p-space-md shadow-sm border border-glass-border flex flex-col gap-2 course-card" id="grading-scale-ref-card" data-expanded="false">
+        <button
+          type="button"
+          id="grading-scale-ref-toggle"
+          aria-expanded="false"
+          aria-controls="grading-scale-ref-body"
+          class="flex items-center justify-between w-full text-left cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-container rounded-lg"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="material-symbols-outlined text-[18px] text-primary-container">table_chart</span>
+            <span class="font-headline-sm text-headline-sm font-bold text-text-primary truncate" id="grading-scale-ref-title">Grading scale</span>
+          </div>
+          <span class="material-symbols-outlined text-[20px] text-text-secondary transition-transform duration-200" id="grading-scale-ref-chevron" aria-hidden="true">expand_more</span>
+        </button>
+        <div class="course-card-collapsible" id="grading-scale-ref-body" inert aria-hidden="true">
+          <div class="course-card-collapsible-inner pt-2 border-t border-glass-border" id="grading-scale-ref-table-container">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </div>
+
     </div>
   </main>
 
   <!-- Core Scripts -->
   <script src="version.js"></script>
-  <script src="js/storage.js?v=v2026-11-18-01"></script>
-  <script src="js/subtask-utils.js?v=v2026-11-18-01"></script>
-  <script src="js/pwa-manager.js?v=v2026-11-18-01"></script>
-  <script src="js/achievements.js?v=v2026-11-18-01"></script>
-  <script src="js/gpa-utils.js?v=v2026-11-18-01"></script>
-  <script src="js/app.js?v=v2026-11-18-01"></script>
-  <script src="js/gpa.js?v=v2026-11-18-01"></script>
+  <script src="js/storage.js?v=v2026-12-14-01"></script>
+  <script src="js/subtask-utils.js?v=v2026-12-14-01"></script>
+  <script src="js/pwa-manager.js?v=v2026-12-14-01"></script>
+  <script src="js/achievements.js?v=v2026-12-14-01"></script>
+  <script src="js/gpa-utils.js?v=v2026-12-14-01"></script>
+  <script src="js/app.js?v=v2026-12-14-01"></script>
+  <script src="js/gpa.js?v=v2026-12-14-01"></script>
 
   <script>
     document.addEventListener('DOMContentLoaded', () => {

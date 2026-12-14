@@ -5,7 +5,7 @@
  * FIXES APPLIED:
  * 1. Added SIDEBAR key to KEYS constant so cross-tab cache invalidation works
  * 2. completeTimerSession: explicitly zero sessionsInCycle in saved state after long_break
- * 3. getGoals: recalculate weekly session goals from completed work sessions
+ * 3. getGoals: force week-start flush before returning to prevent stale current_tasks on first load
  * 4. calculateStreak: fixed so today is only counted if activity exists today
  */
 
@@ -31,10 +31,32 @@ const Storage = (function() {
     REFLECTIONS: 'studyflow_reflections',
     THEME: 'studyflow_theme',
     THEME_MODE: 'studyflow_theme_mode',
-    COURSES: 'studyflow_courses'
+    COURSES: 'studyflow_courses',
+    GPA_SCALE_MIGRATED: 'studyflow_gpa_scale_migrated'
   };
 
   const cache = {};
+
+  const FALLBACK_GPA_SCALE_IDS = ['scale_a', 'scale_b'];
+  const DEFAULT_GPA_SCALE = 'scale_b';
+
+  function getValidGpaScaleIds() {
+    if (typeof GpaUtils !== 'undefined' && Array.isArray(GpaUtils.SCALE_IDS) && GpaUtils.SCALE_IDS.length > 0) {
+      return GpaUtils.SCALE_IDS;
+    }
+    if (typeof window !== 'undefined' && window.GpaUtils && Array.isArray(window.GpaUtils.SCALE_IDS) && window.GpaUtils.SCALE_IDS.length > 0) {
+      return window.GpaUtils.SCALE_IDS;
+    }
+    return FALLBACK_GPA_SCALE_IDS;
+  }
+
+  function isValidGpaScaleId(scaleId) {
+    return typeof scaleId === 'string' && getValidGpaScaleIds().includes(scaleId);
+  }
+
+  function sanitizeCourseScaleId(scaleId) {
+    return isValidGpaScaleId(scaleId) ? scaleId : null;
+  }
 
   function isValidHexColor(color) {
     return /^#([0-9A-F]{3}){1,2}$/i.test(color);
@@ -48,14 +70,14 @@ const Storage = (function() {
   };
 
   const GOAL_BOUNDS = {
-    weekly_sessions: { min: 1, max: 100 },
+    weekly_tasks: { min: 1, max: 100 },
     weekly_hours: { min: 1, max: 168 },
-    daily_sessions: { min: 1, max: 50 },
+    daily_tasks: { min: 1, max: 50 },
     daily_hours: { min: 0.5, max: 24 },
-    weekend_daily_sessions: { min: 1, max: 50 },
+    weekend_daily_tasks: { min: 1, max: 50 },
     weekend_daily_hours: { min: 0.5, max: 24 },
     freezeCount: { min: 0, max: 10 },
-    current_sessions: { min: 0, max: 10000 },
+    current_tasks: { min: 0, max: 10000 },
     current_hours: { min: 0, max: 1000 },
     target_gpa: { min: 0, max: 4 }
   };
@@ -129,13 +151,13 @@ const Storage = (function() {
     ],
     sessions: [],
     goals: {
-      weekly_sessions: 10,
+      weekly_tasks: 10,
       weekly_hours: 20,
-      daily_sessions: 2,
+      daily_tasks: 2,
       daily_hours: 3,
-      weekend_daily_sessions: 1,
+      weekend_daily_tasks: 1,
       weekend_daily_hours: 1.5,
-      current_sessions: 0,
+      current_tasks: 0,
       current_hours: 0,
       freezeCount: 1,
       target_gpa: 3.5,
@@ -151,7 +173,8 @@ const Storage = (function() {
       short_break: 5,
       long_break: 15,
       sessions_until_long_break: 4,
-      pinned_nav_items: ['timer', 'calendar']
+      pinned_nav_items: ['timer', 'calendar'],
+      gpa_scale: DEFAULT_GPA_SCALE
     },
     repeatingCompletions: {},
     achievements: [],
@@ -258,6 +281,7 @@ const Storage = (function() {
           subject: c.subject ? String(c.subject).substring(0, 100) : '',
           creditHours: Number.isFinite(Number(c.creditHours)) ? Math.max(0.5, Math.min(12, Number(c.creditHours))) : 3,
           finalized: Boolean(c.finalized),
+          scaleId: sanitizeCourseScaleId(c.scaleId),
           xpAwarded: Number.isFinite(Number(c.xpAwarded)) ? Math.max(0, Number(c.xpAwarded)) : 0,
           components: Array.isArray(c.components) ? c.components.slice(0, 20).map(cmp => cmp ? {
             ...cmp,
@@ -447,7 +471,7 @@ const Storage = (function() {
 
       if (data.goals && typeof data.goals === 'object' && !Array.isArray(data.goals)) {
         const safeGoals = { ...DEFAULTS.goals };
-        ['weekly_sessions', 'weekly_hours', 'daily_sessions', 'daily_hours', 'weekend_daily_sessions', 'weekend_daily_hours', 'current_sessions', 'current_hours', 'freezeCount', 'target_gpa'].forEach(key => {
+        ['weekly_tasks', 'weekly_hours', 'daily_tasks', 'daily_hours', 'weekend_daily_tasks', 'weekend_daily_hours', 'current_tasks', 'current_hours', 'freezeCount', 'target_gpa'].forEach(key => {
           if (key in data.goals) {
             const val = Number(data.goals[key]);
             if (Number.isFinite(val)) {
@@ -456,10 +480,6 @@ const Storage = (function() {
             }
           }
         });
-        // Backward compatibility: migrate older task-based goal settings on import.
-        if (!('weekly_sessions' in data.goals) && 'weekly_tasks' in data.goals) safeGoals.weekly_sessions = Math.min(GOAL_BOUNDS.weekly_sessions.max, Math.max(GOAL_BOUNDS.weekly_sessions.min, Number(data.goals.weekly_tasks) || DEFAULTS.goals.weekly_sessions));
-        if (!('daily_sessions' in data.goals) && 'daily_tasks' in data.goals) safeGoals.daily_sessions = Math.min(GOAL_BOUNDS.daily_sessions.max, Math.max(GOAL_BOUNDS.daily_sessions.min, Number(data.goals.daily_tasks) || DEFAULTS.goals.daily_sessions));
-        if (!('weekend_daily_sessions' in data.goals) && 'weekend_daily_tasks' in data.goals) safeGoals.weekend_daily_sessions = Math.min(GOAL_BOUNDS.weekend_daily_sessions.max, Math.max(GOAL_BOUNDS.weekend_daily_sessions.min, Number(data.goals.weekend_daily_tasks) || DEFAULTS.goals.weekend_daily_sessions));
         if (data.goals.week_start) safeGoals.week_start = String(data.goals.week_start);
         saveData(KEYS.GOALS, safeGoals);
       }
@@ -484,6 +504,8 @@ const Storage = (function() {
               if (Array.isArray(val)) {
                 safeSettings[key] = val.filter(id => validNavIds.includes(id)).slice(0, 2);
               }
+            } else if (key === 'gpa_scale') {
+              safeSettings[key] = isValidGpaScaleId(val) ? val : DEFAULT_GPA_SCALE;
             } else if (typeof DEFAULTS.settings[key] === 'string') {
               safeSettings[key] = String(val);
             }
@@ -619,6 +641,7 @@ const Storage = (function() {
             subject: String(c.subject || '').substring(0, 100),
             components: safeComponents,
             finalized: Boolean(c.finalized),
+            scaleId: sanitizeCourseScaleId(c.scaleId),
             xpAwarded: Number.isFinite(Number(c.xpAwarded)) ? Math.max(0, Number(c.xpAwarded)) : 0,
             createdAt: String(c.createdAt || new Date().toISOString())
           };
@@ -1530,13 +1553,6 @@ const Storage = (function() {
     };
     const newSessions = [...sessions, newSession];
     saveSessions(newSessions);
-    try {
-      window.dispatchEvent(new CustomEvent('studyflow_sessionDataChanged', {
-        detail: { timestamp: newSession.completedAt, sessionId: newSession.id, type: newSession.type }
-      }));
-    } catch (err) {
-      console.error('Failed to dispatch session data change event:', err);
-    }
     return newSession;
   }
 
@@ -1713,20 +1729,16 @@ const Storage = (function() {
   // ── Goals ───────────────────────────────────────────────────────────────────
 
   function getGoals() {
-    const storedGoals = loadData(KEYS.GOALS, DEFAULTS.goals);
-    let goals = { ...DEFAULTS.goals, ...storedGoals };
-    // Migrate saved task-goal preferences without treating completed tasks as study sessions.
-    if (!('weekly_sessions' in storedGoals) && 'weekly_tasks' in storedGoals) goals.weekly_sessions = Number(storedGoals.weekly_tasks) || DEFAULTS.goals.weekly_sessions;
-    if (!('daily_sessions' in storedGoals) && 'daily_tasks' in storedGoals) goals.daily_sessions = Number(storedGoals.daily_tasks) || DEFAULTS.goals.daily_sessions;
-    if (!('weekend_daily_sessions' in storedGoals) && 'weekend_daily_tasks' in storedGoals) goals.weekend_daily_sessions = Number(storedGoals.weekend_daily_tasks) || DEFAULTS.goals.weekend_daily_sessions;
+    let goals = loadData(KEYS.GOALS, DEFAULTS.goals);
+    goals = { ...DEFAULTS.goals, ...goals };
 
     const weekStart = getWeekStart(new Date());
     const weekStartStr = weekStart.toISOString();
 
-    // If the week has rolled over, reset the session and study-hour counters.
+    // FIX 3: If week has rolled over, flush immediately so current_tasks is never stale
     if (goals.week_start !== weekStartStr) {
       goals.week_start = weekStartStr;
-      goals.current_sessions = 0;
+      goals.current_tasks = 0;
       goals.current_hours = 0;
       goals.freezeCount = DEFAULTS.goals.freezeCount || 1;
       saveGoals(goals);           // write the reset so next read from cache is clean
@@ -1738,8 +1750,11 @@ const Storage = (function() {
       sessionStorage.setItem('repeating_completions_pruned', 'true');
     }
 
-    // Session goals are based on completed focus/work sessions, never task completion events.
-    goals.current_sessions = getWeekWorkSessions().length;
+    // Dynamically recalculate from source of truth
+    const weekStartDateStr = formatDate(weekStart);
+    const completionEvents = getCompletionEvents(weekStartDateStr);
+
+    goals.current_tasks = completionEvents.length;
     goals.current_hours = getTotalMinutesWeek() / 60;
 
     return goals;
@@ -1768,6 +1783,45 @@ const Storage = (function() {
 
   // ── Settings ────────────────────────────────────────────────────────────────
 
+  function migrateGpaScale() {
+    try {
+      if (localStorage.getItem(KEYS.GPA_SCALE_MIGRATED) === '1') {
+        return getSettings().gpa_scale;
+      }
+
+      const rawSettingsStr = localStorage.getItem(KEYS.SETTINGS);
+      let rawSettings = null;
+      if (rawSettingsStr) {
+        try { rawSettings = JSON.parse(rawSettingsStr); } catch (_) { rawSettings = null; }
+      }
+      const hasExplicitScale = rawSettings && typeof rawSettings === 'object' && isValidGpaScaleId(rawSettings.gpa_scale);
+
+      const rawCoursesStr = localStorage.getItem(KEYS.COURSES);
+      let rawCourses = [];
+      if (rawCoursesStr) {
+        try { rawCourses = JSON.parse(rawCoursesStr); } catch (_) { rawCourses = []; }
+      }
+      const hasExistingCourses = Array.isArray(rawCourses) && rawCourses.length > 0;
+
+      if (!hasExplicitScale) {
+        const nextScale = hasExistingCourses ? 'scale_a' : DEFAULT_GPA_SCALE;
+        const merged = { ...DEFAULTS.settings, ...(rawSettings && typeof rawSettings === 'object' ? rawSettings : {}), gpa_scale: nextScale };
+        saveSettings(merged);
+      }
+
+      localStorage.setItem(KEYS.GPA_SCALE_MIGRATED, '1');
+      return getSettings().gpa_scale;
+    } catch (e) {
+      return DEFAULT_GPA_SCALE;
+    }
+  }
+
+  function getGpaScale() {
+    migrateGpaScale();
+    const s = getSettings().gpa_scale;
+    return isValidGpaScaleId(s) ? s : DEFAULT_GPA_SCALE;
+  }
+
   function getSettings() { return { ...DEFAULTS.settings, ...loadData(KEYS.SETTINGS, DEFAULTS.settings) }; }
   function saveSettings(settings) { return saveData(KEYS.SETTINGS, settings); }
   function updateSetting(key, value) {
@@ -1783,6 +1837,8 @@ const Storage = (function() {
       const VALID_IDS = ['dashboard', 'tasks', 'timer', 'calendar', 'notes', 'goals', 'history', 'settings', 'gpa'];
       // Only keep valid IDs and limit to 2 pins
       value = value.filter(id => VALID_IDS.includes(id)).slice(0, 2);
+    } else if (key === 'gpa_scale') {
+      if (!isValidGpaScaleId(value)) return false;
     } else if (typeof DEFAULTS.settings[key] === 'number') {
       value = Number(value);
       if (!Number.isFinite(value)) return false;
@@ -2315,6 +2371,7 @@ const Storage = (function() {
       ...c,
       color: c.color || '#2563EB',
       targetHours: c.targetHours || 10,
+      scaleId: sanitizeCourseScaleId(c.scaleId),
       components: Array.isArray(c.components) ? c.components.map(cmp => ({ ...cmp })) : []
     }));
   }
@@ -2384,6 +2441,7 @@ const Storage = (function() {
       subject: String(courseData?.subject || courseName).substring(0, 100),
       components,
       finalized: Boolean(courseData?.finalized),
+      scaleId: sanitizeCourseScaleId(courseData?.scaleId),
       xpAwarded: Number.isFinite(Number(courseData?.xpAwarded)) ? Math.max(0, Number(courseData.xpAwarded)) : 0,
       createdAt: courseData?.createdAt || new Date().toISOString()
     };
@@ -2430,6 +2488,9 @@ const Storage = (function() {
     }
     if ('finalized' in safeUpdates) {
       safeUpdates.finalized = Boolean(safeUpdates.finalized);
+    }
+    if ('scaleId' in safeUpdates) {
+      safeUpdates.scaleId = sanitizeCourseScaleId(safeUpdates.scaleId);
     }
     if ('xpAwarded' in safeUpdates) {
       const xp = Number(safeUpdates.xpAwarded);
@@ -2498,7 +2559,7 @@ const Storage = (function() {
     getSessionsSince, pruneSessions, getFocusMinutesBySubject,
     getCourses, saveCourses, addCourse, updateCourse, deleteCourse, setComponentScore,
     getGoals, saveGoals, updateGoals,
-    getSettings, saveSettings, updateSetting,
+    getSettings, saveSettings, updateSetting, getGpaScale, migrateGpaScale,
     getTimerState, saveTimerState, clearTimerState, completeTimerSession,
     getStats, calculateStreak, calculateBestStreak,
     getAchievements, getXPState, getStudyBlocks, getStudyWindows,

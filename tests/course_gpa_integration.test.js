@@ -75,7 +75,7 @@ assert.ok(aiCourse);
 const status = GpaUtils.courseStatus(aiCourse);
 assert.strictEqual(status.isComplete, true);
 assert.strictEqual(status.earned, 94);
-assert.strictEqual(status.grade.letter, 'A');
+assert.strictEqual(status.grade.letter, 'A+'); // 94 is A+ (4.00) on default scale_b
 assert.strictEqual(status.grade.gp, 4.0);
 
 // 3. GPA calculation
