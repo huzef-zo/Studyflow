@@ -59,8 +59,11 @@ const Scheduler = (function() {
     for (let i = 0; i < rawTasks.length; i++) {
       const t = rawTasks[i];
       if (t.type === 'repeating') {
-        // Only include if scheduled for today and not completed today
-        if (t.repeatDays && t.repeatDays.includes(dayOfWeek) && !Storage.isRepeatingTaskCompletedOnDate(t.id, todayStr)) {
+        const status = Storage.getRepeatingTaskStatusOnDate
+          ? Storage.getRepeatingTaskStatusOnDate(t, todayStr)
+          : { active: t.repeatDays && t.repeatDays.includes(dayOfWeek), completedOnDate: Storage.isRepeatingTaskCompletedOnDate(t.id, todayStr) };
+        // Include if scheduled for today or carried over from a missed day, and not completed today
+        if (status.active && !status.completedOnDate) {
           let estimatedCycles = 1;
           if (t.subtasks && t.subtasks.length > 0) {
             let cycles = 0;

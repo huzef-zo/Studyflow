@@ -74,7 +74,12 @@ const Tasks = (function() {
 
     listEl.innerHTML = tasks.map(task => {
       const isDone = task.type === 'repeating' ? Storage.isRepeatingTaskCompletedOnDate(task.id, todayStr) : task.completed;
-      const isOverdue = !isDone && task.dueDate && Storage.isDateOverdue(task.dueDate);
+      const repeatingStatus = (task.type === 'repeating' && Storage.getRepeatingTaskStatusOnDate)
+        ? Storage.getRepeatingTaskStatusOnDate(task, todayStr)
+        : null;
+      const isOverdue = task.type === 'repeating'
+        ? (!isDone && Boolean(repeatingStatus && repeatingStatus.isOverdue))
+        : (!isDone && task.dueDate && Storage.isDateOverdue(task.dueDate));
       const isExpanded = expandedTaskIds.has(task.id);
       const hasSubtasks = task.subtasks && task.subtasks.length > 0;
       const subtaskDoneCount = hasSubtasks ? task.subtasks.filter(s => s.isCompleted).length : 0;
@@ -86,9 +91,24 @@ const Tasks = (function() {
         critical: 'bg-error'
       };
 
-      const dueText = isOverdue
-        ? `Overdue • ${Storage.getRelativeDays(task.dueDate)}`
-        : (task.dueDate ? Storage.getRelativeDays(task.dueDate) : 'No due date');
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      let dueText;
+      if (task.type === 'repeating') {
+        const daysLabel = (task.repeatDays && task.repeatDays.length > 0)
+          ? (task.repeatDays.length === 7 ? 'Daily' : task.repeatDays.slice().sort((a, b) => a - b).map(d => dayNames[d]).join(', '))
+          : 'Repeating';
+        if (isOverdue) {
+          dueText = `Missed • ${daysLabel}`;
+        } else if (task.repeatEndDate) {
+          dueText = `${daysLabel} · Until ${Storage.formatDisplayDate(task.repeatEndDate)}`;
+        } else {
+          dueText = daysLabel;
+        }
+      } else {
+        dueText = isOverdue
+          ? `Overdue • ${Storage.getRelativeDays(task.dueDate)}`
+          : (task.dueDate ? Storage.getRelativeDays(task.dueDate) : 'No due date');
+      }
 
       return `
         <div class="task-item group flex flex-col p-space-md rounded-DEFAULT ${isDone ? 'bg-surface-container-low opacity-65' : 'bg-surface-container'} shadow-sm transition-all hover:bg-surface-container-high" data-id="${App.escapeHtml(task.id)}">

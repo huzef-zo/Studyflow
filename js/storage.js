@@ -428,6 +428,7 @@ const Storage = (function() {
             course: String(t.course || t.subject || 'Other').substring(0, 100),
             subject: String(t.course || t.subject || 'Other').substring(0, 100),
             repeatDays: Array.isArray(t.repeatDays) ? t.repeatDays.map(Number) : [],
+            repeatEndDate: (t.repeatEndDate && isValidDate(t.repeatEndDate)) ? String(t.repeatEndDate) : null,
             completed: Boolean(t.completed),
             completedAt: t.completedAt ? String(t.completedAt) : null,
             subtasks: Array.isArray(t.subtasks) ? t.subtasks.map(st => {
@@ -734,6 +735,70 @@ const Storage = (function() {
     };
   }
 
+  function getRepeatingTaskStatusOnDate(task, dateStr, completionsMap) {
+    if (!task || task.type !== 'repeating') {
+      return { active: false, isScheduledDay: false, isOverdue: false, completedOnDate: false };
+    }
+    if (!Array.isArray(task.repeatDays) || task.repeatDays.length === 0) {
+      return { active: false, isScheduledDay: false, isOverdue: false, completedOnDate: false };
+    }
+    if (task.startDate && dateStr < task.startDate) {
+      return { active: false, isScheduledDay: false, isOverdue: false, completedOnDate: false };
+    }
+    if (task.repeatEndDate && dateStr > task.repeatEndDate) {
+      return { active: false, isScheduledDay: false, isOverdue: false, completedOnDate: false };
+    }
+
+    const date = parseLocalDate(dateStr);
+    if (!date) {
+      return { active: false, isScheduledDay: false, isOverdue: false, completedOnDate: false };
+    }
+
+    const completions = completionsMap || getRepeatingCompletions();
+    const completedOnDate = completions[`${task.id}_${dateStr}`] === true;
+    const dayOfWeek = date.getDay();
+    const isScheduledDay = task.repeatDays.includes(dayOfWeek);
+
+    if (isScheduledDay) {
+      return { active: true, isScheduledDay: true, isOverdue: false, completedOnDate };
+    }
+
+    const effectiveStart = task.startDate || (task.createdAt ? String(task.createdAt).slice(0, 10) : null);
+    let lastScheduledDateStr = null;
+    const checkDate = new Date(date);
+    for (let offset = 1; offset <= 7; offset++) {
+      checkDate.setDate(checkDate.getDate() - 1);
+      const checkStr = formatDate(checkDate);
+      if (effectiveStart && checkStr < effectiveStart) break;
+      if (task.repeatDays.includes(checkDate.getDay())) {
+        lastScheduledDateStr = checkStr;
+        break;
+      }
+    }
+
+    if (!lastScheduledDateStr) {
+      return { active: false, isScheduledDay: false, isOverdue: false, completedOnDate };
+    }
+
+    let completedSinceLastScheduled = false;
+    const scanDate = parseLocalDate(lastScheduledDateStr);
+    while (scanDate) {
+      const scanStr = formatDate(scanDate);
+      if (scanStr > dateStr) break;
+      if (completions[`${task.id}_${scanStr}`] === true) {
+        completedSinceLastScheduled = true;
+        break;
+      }
+      scanDate.setDate(scanDate.getDate() + 1);
+    }
+
+    if (completedSinceLastScheduled) {
+      return { active: completedOnDate, isScheduledDay: false, isOverdue: false, completedOnDate };
+    }
+
+    return { active: true, isScheduledDay: false, isOverdue: true, completedOnDate: false };
+  }
+
   function setRepeatingTaskCompletedOnDate(taskId, dateStr, completed) {
     const completions = getRepeatingCompletions();
     const key = `${taskId}_${dateStr}`;
@@ -961,6 +1026,7 @@ const Storage = (function() {
       course: resolvedCourse,
       subject: resolvedCourse,
       repeatDays: task.repeatDays || [],
+      repeatEndDate: (typeof task.repeatEndDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(task.repeatEndDate)) ? task.repeatEndDate : null,
       completed: completed,
       completedAt: completed ? new Date().toISOString() : null,
       subtasks: subtasks,
@@ -991,6 +1057,9 @@ const Storage = (function() {
         const cVal = String(safeUpdates.course || safeUpdates.subject || 'Other').substring(0, 100);
         safeUpdates.course = cVal;
         safeUpdates.subject = cVal;
+      }
+      if ('repeatEndDate' in safeUpdates) {
+        safeUpdates.repeatEndDate = (typeof safeUpdates.repeatEndDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(safeUpdates.repeatEndDate)) ? safeUpdates.repeatEndDate : null;
       }
       if (Array.isArray(safeUpdates.subtasks)) {
         const oldSubtasksMap = new Map();
@@ -1225,7 +1294,10 @@ const Storage = (function() {
 
     return rawTasks.filter(t => {
       if (t.type === 'repeating') {
-        return t.repeatDays && t.repeatDays.includes(dayOfWeek);
+        if (!t.repeatDays || !t.repeatDays.includes(dayOfWeek)) return false;
+        if (t.startDate && dateStr < t.startDate) return false;
+        if (t.repeatEndDate && dateStr > t.repeatEndDate) return false;
+        return true;
       }
       if (!t.dueDate) return false;
       const start = t.startDate || t.dueDate;
@@ -1253,7 +1325,11 @@ const Storage = (function() {
     const futureStr = formatDate(futureDate);
     return tasks.filter(t => {
       if (t.completed) return false;
-      if (t.type === 'repeating') return true;
+      if (t.type === 'repeating') {
+        if (t.repeatEndDate && t.repeatEndDate < todayStr) return false;
+        if (t.startDate && t.startDate > futureStr) return false;
+        return true;
+      }
       if (!t.dueDate) return false;
       const start = t.startDate || t.dueDate;
       return t.dueDate < todayStr || (t.dueDate >= todayStr && start <= futureStr);
@@ -1332,7 +1408,7 @@ const Storage = (function() {
     const todayStr = formatDate(new Date());
     const date = parseLocalDate(todayStr);
     if (!date) return [];
-    const dayOfWeek = date.getDay();
+    const completions = getRepeatingCompletions();
 
     const todayTasks = [];
     const overdueTasks = [];
@@ -1341,10 +1417,14 @@ const Storage = (function() {
     for (let i = 0; i < rawTasks.length; i++) {
       const t = rawTasks[i];
       if (t.type === 'repeating') {
-        if (t.repeatDays && t.repeatDays.includes(dayOfWeek)) {
-          if (!isRepeatingTaskCompletedOnDate(t.id, todayStr)) {
-            todayIds.add(t.id);
-            todayTasks.push(resolveRepeatingTaskForDate(t, todayStr));
+        const status = getRepeatingTaskStatusOnDate(t, todayStr, completions);
+        if (status.active && !status.completedOnDate) {
+          todayIds.add(t.id);
+          const resolved = resolveRepeatingTaskForDate(t, todayStr);
+          if (status.isOverdue) {
+            overdueTasks.push(resolved);
+          } else {
+            todayTasks.push(resolved);
           }
         }
       } else {
@@ -1362,13 +1442,13 @@ const Storage = (function() {
 
     if (overdueTasks.length > 0) {
       overdueTasks.sort((a, b) => {
-        const aDate = a.dueDate;
-        const bDate = b.dueDate;
+        const aDate = a.dueDate || '';
+        const bDate = b.dueDate || '';
         return aDate < bDate ? -1 : (aDate > bDate ? 1 : 0);
       });
       for (let i = 0; i < overdueTasks.length; i++) {
         const ot = overdueTasks[i];
-        if (!todayIds.has(ot.id)) {
+        if (!todayIds.has(ot.id) || ot.type === 'repeating') {
           todayTasks.push({ ...ot, _isOverdue: true });
         }
       }
@@ -2047,7 +2127,11 @@ const Storage = (function() {
       let isOverdue = false;
 
       if (isRepeating) {
-        if (t.repeatDays && t.repeatDays.includes(dayOfWeek)) isScheduledForToday = true;
+        const status = getRepeatingTaskStatusOnDate(t, todayStr, completions);
+        if (status.active) {
+          if (status.isOverdue) isOverdue = true;
+          else isScheduledForToday = true;
+        }
       } else {
         if (t.dueDate) {
           const start = t.startDate || t.dueDate;
@@ -2069,8 +2153,10 @@ const Storage = (function() {
           if (t.dueDate < todayStr || (t.dueDate >= todayStr && start <= future7DaysStr)) upcomingTasks++;
         }
       } else if (isRepeating) {
-        if (!isCompletedToday) pendingCount++;
-        upcomingTasks++;
+        if (!t.repeatEndDate || t.repeatEndDate >= todayStr) {
+          if (!isCompletedToday) pendingCount++;
+          upcomingTasks++;
+        }
       }
     }
 
@@ -2567,7 +2653,7 @@ const Storage = (function() {
     generateId, formatDate, formatDisplayDate, getRelativeDays, getDaysUntil,
     getWeekNumber, isToday, isDateOverdue, getWeekStart, parseLocalDate,
     getRepeatingCompletions, saveRepeatingCompletions, isRepeatingTaskCompletedOnDate,
-    setRepeatingTaskCompletedOnDate, pruneRepeatingCompletions,
+    setRepeatingTaskCompletedOnDate, pruneRepeatingCompletions, getRepeatingTaskStatusOnDate,
     onSubtaskCompleted, _notifySubtaskCompleted,
     isRepeatingSubtaskCompletedOnDate, setRepeatingSubtaskCompletedOnDate,
     getRepeatingSubtaskCyclesOnDate, setRepeatingSubtaskCyclesOnDate,

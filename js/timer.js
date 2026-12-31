@@ -94,6 +94,160 @@ const Timer = (function() {
     }
   }
 
+  function startLofiSound() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    const masterGain = audioCtx.createGain();
+    masterGain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+    masterGain.gain.linearRampToValueAtTime(0.22, audioCtx.currentTime + 0.6);
+    masterGain.connect(audioCtx.destination);
+
+    const warmFilter = audioCtx.createBiquadFilter();
+    warmFilter.type = 'lowpass';
+    warmFilter.frequency.value = 1100;
+    warmFilter.Q.value = 0.7;
+    warmFilter.connect(masterGain);
+
+    // Subtle vinyl crackle & tape warmth
+    const vinylLen = 3 * audioCtx.sampleRate;
+    const vinylBuf = audioCtx.createBuffer(1, vinylLen, audioCtx.sampleRate);
+    const vinylData = vinylBuf.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < vinylLen; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      const crackle = Math.random() < 0.0012 ? (Math.random() * 0.4 - 0.2) : 0;
+      vinylData[i] = lastOut * 0.25 + crackle;
+    }
+    const vinylSource = audioCtx.createBufferSource();
+    vinylSource.buffer = vinylBuf;
+    vinylSource.loop = true;
+    const vinylGain = audioCtx.createGain();
+    vinylGain.gain.value = 0.08;
+    vinylSource.connect(vinylGain);
+    vinylGain.connect(masterGain);
+    vinylSource.start();
+
+    // Shared short noise buffer for soft brushed hats/snare
+    const drumNoiseLen = Math.floor(0.15 * audioCtx.sampleRate);
+    const drumNoiseBuf = audioCtx.createBuffer(1, drumNoiseLen, audioCtx.sampleRate);
+    const drumNoiseData = drumNoiseBuf.getChannelData(0);
+    for (let i = 0; i < drumNoiseLen; i++) {
+      drumNoiseData[i] = Math.random() * 2 - 1;
+    }
+
+    // Fmaj7 -> Em7 -> Dm7 -> Cmaj7 progression
+    const chords = [
+      [174.61, 220.00, 261.63, 329.63],
+      [164.81, 196.00, 246.94, 293.66],
+      [146.83, 174.61, 220.00, 261.63],
+      [130.81, 164.81, 196.00, 246.94]
+    ];
+    let chordIdx = 0;
+    let step = 0;
+    let stopped = false;
+
+    function playChord() {
+      if (stopped) return;
+      const now = audioCtx.currentTime;
+      const notes = chords[chordIdx % chords.length];
+      chordIdx++;
+      const dur = 3.15;
+
+      notes.forEach((freq, idx) => {
+        const osc1 = audioCtx.createOscillator();
+        const osc2 = audioCtx.createOscillator();
+        const noteGain = audioCtx.createGain();
+
+        osc1.type = 'sine';
+        osc2.type = 'triangle';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc2.frequency.setValueAtTime(freq, now);
+        osc1.detune.setValueAtTime(-3, now);
+        osc2.detune.setValueAtTime(3, now);
+
+        const startOffset = idx * 0.025;
+        const peak = 0.042;
+        noteGain.gain.setValueAtTime(0.0001, now + startOffset);
+        noteGain.gain.linearRampToValueAtTime(peak, now + startOffset + 0.14);
+        noteGain.gain.exponentialRampToValueAtTime(peak * 0.55, now + startOffset + 1.6);
+        noteGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+        osc1.connect(noteGain);
+        osc2.connect(noteGain);
+        noteGain.connect(warmFilter);
+
+        osc1.start(now + startOffset);
+        osc2.start(now + startOffset);
+        osc1.stop(now + dur + 0.05);
+        osc2.stop(now + dur + 0.05);
+      });
+    }
+
+    function playKick(time, level) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(115, time);
+      osc.frequency.exponentialRampToValueAtTime(42, time + 0.12);
+      gain.gain.setValueAtTime(level, time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.18);
+      osc.connect(gain);
+      gain.connect(masterGain);
+      osc.start(time);
+      osc.stop(time + 0.2);
+    }
+
+    function playBrush(time, freq, level, decay) {
+      const src = audioCtx.createBufferSource();
+      src.buffer = drumNoiseBuf;
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = freq;
+      filter.Q.value = 1.2;
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(level, time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + decay);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterGain);
+      src.start(time);
+      src.stop(time + decay + 0.02);
+    }
+
+    function tickBeat() {
+      if (stopped) return;
+      const now = audioCtx.currentTime;
+      const eighth = step % 8;
+      if (eighth === 0 || eighth === 4) {
+        playKick(now, 0.16);
+      } else if (eighth === 3) {
+        playKick(now, 0.09);
+      }
+      if (eighth === 2 || eighth === 6) {
+        playBrush(now, 1400, 0.05, 0.1);
+      }
+      playBrush(now, 5200, eighth % 2 === 0 ? 0.018 : 0.01, 0.05);
+      step++;
+    }
+
+    playChord();
+    tickBeat();
+    const chordTimer = setInterval(playChord, 3200);
+    const beatTimer = setInterval(tickBeat, 400);
+
+    return {
+      stop: function() {
+        stopped = true;
+        clearInterval(chordTimer);
+        clearInterval(beatTimer);
+        try { vinylSource.stop(); } catch (e) {}
+        try { masterGain.disconnect(); } catch (e) {}
+      }
+    };
+  }
+
   function toggleAmbientSound(type) {
     if (ambientNoise) {
       ambientNoise.stop();
@@ -111,7 +265,13 @@ const Timer = (function() {
 
     currentAmbientType = type;
     try {
+      if (type === 'lofi') {
+        ambientNoise = startLofiSound();
+        return true;
+      }
+
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
       const bufferSize = 2 * audioCtx.sampleRate;
       const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
       const output = noiseBuffer.getChannelData(0);

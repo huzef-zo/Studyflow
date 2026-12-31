@@ -307,6 +307,7 @@ const App = (function() {
     const selectedCourse = existingTask?.course || existingTask?.subject || defaultCourse;
     const priority = existingTask?.priority || 'medium';
     const repeatDays = existingTask?.repeatDays || [1, 2, 3, 4, 5];
+    const repeatEndDate = existingTask?.repeatEndDate || '';
     const startDate = existingTask?.startDate || Storage.formatDate(new Date());
     const dueDate = existingTask?.dueDate || Storage.formatDate(new Date());
     const dueTime = existingTask?.dueTime || '20:30';
@@ -359,6 +360,15 @@ const App = (function() {
                     <button class="day-chip py-2 rounded-xl font-label-sm text-label-sm text-center transition-all ${isSelected ? 'bg-primary-container text-surface-base font-semibold' : 'bg-surface-container-lowest/80 text-text-secondary'}" data-day="${idx}" type="button">${label}</button>
                   `;
                 }).join('')}
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <label for="repeat-end-date-input" class="font-label-sm text-[11px] text-text-muted uppercase">End Date (Optional)</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="repeat-end-date-input" type="date" class="bg-surface-container-lowest/80 rounded-xl px-3 py-1.5 text-text-primary text-body-sm outline-none" value="${escapeHtml(repeatEndDate)}"/>
+                  <button type="button" id="clear-repeat-end-date-btn" class="${repeatEndDate ? '' : 'hidden'} text-text-muted hover:text-error p-1" aria-label="Clear end date" title="Clear end date">
+                    <span class="material-symbols-outlined text-[16px]">close</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -533,6 +543,18 @@ const App = (function() {
       });
     });
 
+    const repeatEndDateInput = sheetOverlay.querySelector('#repeat-end-date-input');
+    const clearRepeatEndDateBtn = sheetOverlay.querySelector('#clear-repeat-end-date-btn');
+    if (repeatEndDateInput && clearRepeatEndDateBtn) {
+      repeatEndDateInput.addEventListener('change', () => {
+        clearRepeatEndDateBtn.classList.toggle('hidden', !repeatEndDateInput.value);
+      });
+      clearRepeatEndDateBtn.addEventListener('click', () => {
+        repeatEndDateInput.value = '';
+        clearRepeatEndDateBtn.classList.add('hidden');
+      });
+    }
+
     // Schedule picker toggle
     const schedulePickerBtn = sheetOverlay.querySelector('#schedule-picker-btn');
     const nativePickers = sheetOverlay.querySelector('#native-schedule-pickers');
@@ -654,6 +676,7 @@ const App = (function() {
         let finalDueDate = dueDate;
         let finalDueTime = dueTime;
         let finalStartDate = startDate;
+        let finalRepeatEndDate = null;
 
         if (currentActiveType === 'one-time') {
           const scheduleDate = sheetOverlay.querySelector('#schedule-date-input')?.value;
@@ -665,6 +688,17 @@ const App = (function() {
           const eDate = sheetOverlay.querySelector('#end-date-input')?.value;
           if (sDate) finalStartDate = sDate;
           if (eDate) finalDueDate = eDate;
+        } else if (currentActiveType === 'repeating') {
+          finalDueDate = null;
+          finalRepeatEndDate = repeatEndDateInput && repeatEndDateInput.value ? repeatEndDateInput.value : null;
+          if (selectedRepeatDays.length === 0) {
+            showToast('Please select at least one repeat day', 'warning');
+            return;
+          }
+          if (finalRepeatEndDate && finalStartDate && finalRepeatEndDate < finalStartDate) {
+            showToast('End date cannot be before start date', 'warning');
+            return;
+          }
         }
 
         const taskData = {
@@ -674,6 +708,7 @@ const App = (function() {
           subject: activeCourse,
           priority: activePriority,
           repeatDays: selectedRepeatDays,
+          repeatEndDate: finalRepeatEndDate,
           startDate: finalStartDate,
           dueDate: finalDueDate,
           dueTime: finalDueTime,
