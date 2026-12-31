@@ -68,7 +68,11 @@ const Calendar = (function() {
       const dateStr = monthPrefix + String(day).padStart(2, '0');
       const scheduled = repeatingByDay[dayOfWeek];
       if (scheduled.length > 0) {
-        scheduled.forEach(t => monthTasks[dateStr].push(t));
+        scheduled.forEach(t => {
+          if (t.startDate && dateStr < t.startDate) return;
+          if (t.repeatEndDate && dateStr > t.repeatEndDate) return;
+          monthTasks[dateStr].push(t);
+        });
       }
     }
 
